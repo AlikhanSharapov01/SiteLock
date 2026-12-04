@@ -48,13 +48,13 @@ public struct Browser: Hashable, Sendable, Identifiable {
         return nil
     }
 
-    /// Whether the browser must be restarted to apply `change`. Chromium browsers reload their
-    /// policy file on their own, which is enough to unblock; blocking restarts them too, so pages
-    /// already open on a newly blocked site are reloaded and blocked. Firefox reads its policy only
-    /// at startup, and Safari keeps open connections to hosts the hosts file now blocks.
+    /// Whether the browser must be restarted to apply `change`. Every supported browser restarts
+    /// on a change: Firefox reads its policy only at startup, Chromium browsers did not pick up a
+    /// changed policy file within 30 s in CI, and Safari keeps open connections to hosts the hosts
+    /// file now blocks.
     public func needsRestart(for change: ListChange) -> Bool {
         switch (engine, change) {
-        case (_, .none), (.unsupported, _), (.chromium, .loosened): return false
+        case (_, .none), (.unsupported, _): return false
         default: return true
         }
     }

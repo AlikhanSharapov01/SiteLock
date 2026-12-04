@@ -88,40 +88,25 @@ if echo "$PAGE" | grep -q "Example Domain"; then
 fi
 echo "blocked"
 
-step "Running Chrome: unblock applies without a restart; expiry restarts and reopens it"
-CDP=http://127.0.0.1:9222
+step "Running Chrome: an unblock and its expiry restart Chrome and reopen it"
 LIVE_PROFILE=$(mktemp -d)
 "$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
-  --user-data-dir="$LIVE_PROFILE" --remote-debugging-port=9222 about:blank >/dev/null 2>&1 &
-LIVE_PID=$!
-wait_for 20 curl -s -o /dev/null "$CDP/json/version" || fail "headless Chrome with remote debugging did not start"
-tab_title() { # opens URL $1 in a new tab of the running Chrome and prints that tab's title
-  local id title
-  id=$(curl -s -X PUT "$CDP/json/new?$1" | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
-  sleep 3
-  title=$(curl -s "$CDP/json/list" | python3 -c 'import json, sys; print(next((t["title"] for t in json.load(sys.stdin) if t["id"] == sys.argv[1]), ""))' "$id")
-  echo "tab $1: $title" >&2
-  echo "$title"
-}
-live_chrome_loads() { tab_title "$1" | grep -q "Example Domain"; }
-live_chrome_loads_site() { live_chrome_loads "$SITE"; }
-live_chrome_gone() { # exited (or a zombie not yet reaped)
-  local stat; stat=$(ps -p "$LIVE_PID" -o stat= 2>/dev/null || true)
-  [[ -z "$stat" || "$stat" == Z* ]]
-}
-reopen_logged() { sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep "reopened Google Chrome" >/dev/null; }
-live_chrome_loads https://example.org || fail "running Chrome cannot load https://example.org (test control)"
-! live_chrome_loads_site || fail "running Chrome loads $SITE while it is blocked"
-request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}"
-UNBLOCKED_AT=$(date +%s)
-! live_chrome_gone || fail "Chrome was quit for an unblock"
-wait_for 8 live_chrome_loads_site || fail "running Chrome did not apply the unblock within about 30 s"
-echo "unblocked without a restart after $(( $(date +%s) - UNBLOCKED_AT )) s"
-wait_for 90 live_chrome_gone || fail "Chrome was not restarted when the unblock expired"
+  --user-data-dir="$LIVE_PROFILE" about:blank >/dev/null 2>&1 &
+wait_for 20 pgrep -x "Google Chrome" >/dev/null || fail "headless Chrome did not start"
 echo "console user: $(stat -f %Su /dev/console)"
-wait_for 10 reopen_logged || fail "sitelockd did not reopen Chrome after the expiry"
-wait_for 20 pgrep -x "Google Chrome" >/dev/null || fail "Chrome is not running after the reopen"
-echo "restarted and reopened"
+chrome_reopened_since() { # the newest Chrome main process is not pid $1 (which was quit)
+  local pid; pid=$(pgrep -nx "Google Chrome" || true)
+  [[ -n "$pid" && "$pid" != "$1" ]]
+}
+BEFORE=$(pgrep -nx "Google Chrome")
+REPLY=$(request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}")
+echo "$REPLY"
+echo "$REPLY" | grep -q '"quitBrowsers": \["com.google.Chrome"' || fail "the unblock did not quit Chrome"
+wait_for 20 chrome_reopened_since "$BEFORE" || fail "Chrome was not reopened after the unblock"
+REOPENED=$(pgrep -nx "Google Chrome")
+echo "quit and reopened for the unblock"
+wait_for 90 chrome_reopened_since "$REOPENED" || fail "Chrome was not restarted and reopened when the unblock expired"
+echo "quit and reopened when the unblock expired"
 pkill -x "Google Chrome" || true
 rm -rf "$LIVE_PROFILE"
 

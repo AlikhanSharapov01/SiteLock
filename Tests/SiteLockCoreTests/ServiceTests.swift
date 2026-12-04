@@ -357,18 +357,17 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(h.quitCalls.count, 1)
     }
 
-    func testRestartsOnlyBrowsersThatNeedIt() {
+    func testRestartsEnabledBrowsersOnChange() {
         let safari = "com.apple.Safari"
         let h = Harness(state: BlockState(domains: ["a.com", "b.com"], browsers: [Browser.firefoxID, chrome, safari]))
         let all = [safari, chrome, Browser.firefoxID]
-        let notChrome = [safari, Browser.firefoxID]
 
         XCTAssertTrue(send(h, .unblock, domain: "a.com", minutes: 10).ok)
-        XCTAssertEqual(h.quitCalls.last, notChrome)
+        XCTAssertEqual(h.quitCalls.last, all)
         XCTAssertTrue(send(h, .reblock, domain: "a.com").ok)
         XCTAssertEqual(h.quitCalls.last, all)
         XCTAssertTrue(send(h, .remove, domain: "b.com").ok)
-        XCTAssertEqual(h.quitCalls.last, notChrome)
+        XCTAssertEqual(h.quitCalls.last, all)
         XCTAssertTrue(send(h, .add, domain: "c.com").ok)
         XCTAssertEqual(h.quitCalls.last, all)
         XCTAssertEqual(h.quitCalls.count, 4)
@@ -377,7 +376,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(h.quitCalls.count, 4)
 
         XCTAssertTrue(setBrowser(h, chrome, enabled: false).ok)
-        XCTAssertEqual(h.quitCalls.count, 4)
+        XCTAssertEqual(h.quitCalls.last, [chrome])
         XCTAssertTrue(setBrowser(h, Browser.firefoxID, enabled: false).ok)
         XCTAssertEqual(h.quitCalls.last, [Browser.firefoxID])
         XCTAssertTrue(setBrowser(h, chrome, enabled: true).ok)

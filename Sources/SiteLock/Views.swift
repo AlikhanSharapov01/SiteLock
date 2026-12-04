@@ -331,7 +331,7 @@ struct BlocklistView: View {
             }
 
             HStack {
-                Text("Blocking a site restarts the selected browsers; Firefox and Safari also restart on an unblock.")
+                Text("Changes quit and reopen the selected browsers so they load the new list.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -414,7 +414,7 @@ struct BrowsersSheet: View {
                     }
                 }
             }
-            Text("Turning a browser on restarts it; turning Firefox or Safari off restarts it too.")
+            Text("Turning a browser on or off restarts it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ErrorText(message: model.error)

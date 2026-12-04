@@ -31,7 +31,7 @@ final class BrowserTests: XCTestCase {
             XCTAssertFalse(browser.needsRestart(for: .none))
         }
         XCTAssertTrue(chrome.needsRestart(for: .tightened))
-        XCTAssertFalse(chrome.needsRestart(for: .loosened))
+        XCTAssertTrue(chrome.needsRestart(for: .loosened))
         XCTAssertTrue(firefox.needsRestart(for: .tightened))
         XCTAssertTrue(firefox.needsRestart(for: .loosened))
         XCTAssertTrue(safari.needsRestart(for: .tightened))

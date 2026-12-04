@@ -24,7 +24,7 @@ Click **Install** in the app and set your SiteLock password. Updates: **Check fo
 - Unblock a site for a set time; it is blocked again automatically.
 - The menu bar icon shows the status, lists temporary unblocks with a **Re-block now** button, and can open SiteLock at login.
 - Safari is blocked system-wide through /etc/hosts — see **Browsers…** for the limits.
-- Blocking a site restarts the selected browsers so they load the new list; Firefox and Safari also restart when a site is unblocked. Browsers you had open reopen in the background.
+- The browsers restart after each change to load the new list; the ones you had open reopen in the background.
 
 ## Uninstall
 
