@@ -95,18 +95,22 @@ LIVE_PROFILE=$(mktemp -d)
   --user-data-dir="$LIVE_PROFILE" --remote-debugging-port=9222 about:blank >/dev/null 2>&1 &
 LIVE_PID=$!
 wait_for 20 curl -s -o /dev/null "$CDP/json/version" || fail "headless Chrome with remote debugging did not start"
-tab_title() { # opens $SITE in a new tab of the running Chrome and prints that tab's title
-  local id
-  id=$(curl -s -X PUT "$CDP/json/new?$SITE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+tab_title() { # opens URL $1 in a new tab of the running Chrome and prints that tab's title
+  local id title
+  id=$(curl -s -X PUT "$CDP/json/new?$1" | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
   sleep 3
-  curl -s "$CDP/json/list" | python3 -c 'import json, sys; print(next((t["title"] for t in json.load(sys.stdin) if t["id"] == sys.argv[1]), ""))' "$id"
+  title=$(curl -s "$CDP/json/list" | python3 -c 'import json, sys; print(next((t["title"] for t in json.load(sys.stdin) if t["id"] == sys.argv[1]), ""))' "$id")
+  echo "tab $1: $title" >&2
+  echo "$title"
 }
-live_chrome_loads_site() { tab_title | grep -q "Example Domain"; }
+live_chrome_loads() { tab_title "$1" | grep -q "Example Domain"; }
+live_chrome_loads_site() { live_chrome_loads "$SITE"; }
 live_chrome_gone() { # exited (or a zombie not yet reaped)
   local stat; stat=$(ps -p "$LIVE_PID" -o stat= 2>/dev/null || true)
   [[ -z "$stat" || "$stat" == Z* ]]
 }
 reopen_logged() { sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep "reopened Google Chrome" >/dev/null; }
+live_chrome_loads https://example.org || fail "running Chrome cannot load https://example.org (test control)"
 ! live_chrome_loads_site || fail "running Chrome loads $SITE while it is blocked"
 request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}"
 UNBLOCKED_AT=$(date +%s)
