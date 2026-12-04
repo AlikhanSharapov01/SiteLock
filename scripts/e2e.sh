@@ -17,6 +17,8 @@ SITE=https://example.com
 
 step() { echo; echo "== $*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# On any failure, show what sitelockd logged.
+trap 'status=$?; if (( status != 0 )); then echo "== sitelockd log"; sudo log show --last 10m --predicate "subsystem == \"local.sitelock\""; fi' EXIT
 
 # One JSON request per connection, like the app.
 request() {

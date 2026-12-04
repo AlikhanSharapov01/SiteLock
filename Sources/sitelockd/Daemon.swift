@@ -81,10 +81,13 @@ final class Daemon {
         let names = Set(BrowserProcess.quit(processNames: browsers.map(\.processName)))
         if let uid = user {
             for browser in reopen {
-                // In the user's session and as the user: `open` run as root would start the browser as root.
-                let status = runTool("/bin/launchctl", ["asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)",
-                                                        "/usr/bin/open", "-g", "-b", browser.id])
-                log(status == 0 ? "reopened \(browser.name)" : "reopening \(browser.name) failed (exit \(status))")
+                // Off the service queue: `open` waits for the launch, which must not hold up requests.
+                DispatchQueue.global().async {
+                    // In the user's session and as the user: `open` run as root would start the browser as root.
+                    let status = runTool("/bin/launchctl", ["asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)",
+                                                            "/usr/bin/open", "-g", "-b", browser.id])
+                    log(status == 0 ? "reopened \(browser.name)" : "reopening \(browser.name) failed (exit \(status))")
+                }
             }
         }
         return browsers.filter { names.contains($0.processName) }.map(\.id)
