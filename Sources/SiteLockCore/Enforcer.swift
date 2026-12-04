@@ -12,6 +12,6 @@ public protocol Enforcer {
 
     /// Applies `state` at `now`. `changed` is true when the effective blocklist differs from
     /// the previous call (e.g. after add/unblock/re-block), false for a periodic re-check.
-    /// Restarting the browser to load the policy is the caller's job (`Browser.needsRestart`).
+    /// Restarting the browser to load the policy is the caller's job.
     func enforce(_ state: BlockState, now: Date, changed: Bool)
 }

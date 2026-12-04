@@ -74,13 +74,9 @@ public final class SiteLockService {
             do { try saveState(state) } catch { log("saving state failed: \(error)") }
         }
         enforce(expired, nil)
-        if expired { _ = restart(state.browsers, for: .tightened) }
-    }
-
-    /// Quits those of `bundleIDs` that need a restart for `change`; returns the ones that were running.
-    private func restart(_ bundleIDs: [String], for change: ListChange) -> [String] {
-        let ids = bundleIDs.filter { Browser.byID($0)?.needsRestart(for: change) ?? false }
-        return ids.isEmpty ? [] : quit(ids)
+        // Every browser needs a restart to load a changed list (Chrome did not pick up a changed
+        // policy file within 30 s in CI).
+        if expired { _ = quit(state.browsers) }
     }
 
     // MARK: - Requests
@@ -133,13 +129,13 @@ public final class SiteLockService {
         } catch {
             return .failure("\(error)")
         }
-        let change = ListChange(from: state.effectiveBlocked(now: now), to: next.effectiveBlocked(now: now))
+        let changed = next.effectiveBlocked(now: now) != state.effectiveBlocked(now: now)
         state = next
         var quitIDs: [String] = []
-        if change != .none {
+        if changed {
             log("\(request.command.rawValue) \(request.domain ?? ""): applying new list")
             enforce(true, nil)
-            quitIDs = restart(state.browsers, for: change)
+            quitIDs = quit(state.browsers)
         }
         return Response(ok: true, state: state, quitBrowsers: quitIDs)
     }
@@ -159,7 +155,7 @@ public final class SiteLockService {
         state = next
         log("reblockNow \(rawDomain): applying new list")
         enforce(true, nil)
-        return Response(ok: true, quitBrowsers: restart(state.browsers, for: .tightened))
+        return Response(ok: true, quitBrowsers: quit(state.browsers))
     }
 
     /// The caller is authenticated. Adds all entries in one change: one save, one enforcement pass.
@@ -171,13 +167,13 @@ public final class SiteLockService {
         } catch {
             return .failure("\(error)")
         }
-        let change = ListChange(from: state.effectiveBlocked(now: now), to: next.effectiveBlocked(now: now))
+        let changed = next.effectiveBlocked(now: now) != state.effectiveBlocked(now: now)
         state = next
         var quitIDs: [String] = []
-        if change != .none {
+        if changed {
             log("import: \(report.summary); applying new list")
             enforce(true, nil)
-            quitIDs = restart(state.browsers, for: change)
+            quitIDs = quit(state.browsers)
         }
         var response = Response(ok: true, state: state, quitBrowsers: quitIDs)
         response.importReport = report
@@ -185,7 +181,7 @@ public final class SiteLockService {
     }
 
     /// The caller is authenticated. Turns enforcement in one browser on or off and restarts that
-    /// browser if it needs a restart to pick up (or drop) the policy.
+    /// browser so it picks up (or drops) the policy.
     private func setBrowser(_ request: Request) -> Response {
         let id = request.browser ?? ""
         var next = state
@@ -198,9 +194,8 @@ public final class SiteLockService {
         guard next != state else { return Response(ok: true, state: state, quitBrowsers: []) }
         state = next
         log("\(id): enforcement \(request.enabled == true ? "on" : "off")")
-        let enabled = request.enabled == true
-        enforce(enabled, id)
-        let quitIDs = restart([id], for: enabled ? .tightened : .loosened)
+        enforce(request.enabled == true, id)
+        let quitIDs = quit([id])
         return Response(ok: true, state: state, quitBrowsers: quitIDs)
     }
 
