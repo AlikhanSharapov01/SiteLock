@@ -14,6 +14,31 @@ final class BrowserTests: XCTestCase {
         XCTAssertFalse(Browser.byID("company.thebrowser.Browser")!.isSupported)
     }
 
+    func testListChange() {
+        XCTAssertEqual(ListChange(from: ["a.com"], to: ["a.com"]), .none)
+        XCTAssertEqual(ListChange(from: ["a.com", "b.com"], to: ["a.com"]), .loosened)
+        XCTAssertEqual(ListChange(from: ["a.com"], to: ["a.com", "b.com"]), .tightened)
+        XCTAssertEqual(ListChange(from: ["a.com"], to: ["b.com"]), .tightened)  // an edit
+        XCTAssertEqual(ListChange(from: [], to: []), .none)
+    }
+
+    func testNeedsRestart() {
+        let chrome = Browser.byID("com.google.Chrome")!
+        let firefox = Browser.byID(Browser.firefoxID)!
+        let safari = Browser.byID("com.apple.Safari")!
+        let opera = Browser.byID("com.operasoftware.Opera")!
+        for browser in [chrome, firefox, safari, opera] {
+            XCTAssertFalse(browser.needsRestart(for: .none))
+        }
+        XCTAssertTrue(chrome.needsRestart(for: .tightened))
+        XCTAssertFalse(chrome.needsRestart(for: .loosened))
+        XCTAssertTrue(firefox.needsRestart(for: .tightened))
+        XCTAssertTrue(firefox.needsRestart(for: .loosened))
+        XCTAssertTrue(safari.needsRestart(for: .tightened))
+        XCTAssertTrue(safari.needsRestart(for: .loosened))
+        XCTAssertFalse(opera.needsRestart(for: .tightened))
+    }
+
     func testOldStateWithoutBrowsersDefaultsToFirefox() throws {
         let json = Data(#"{"domains":["b.com","a.com"],"unblocks":{}}"#.utf8)
         let state = try Wire.decode(BlockState.self, from: json)

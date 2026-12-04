@@ -10,22 +10,20 @@ final class FirefoxEnforcer: Enforcer {
     let bundleID = Browser.firefoxID
     private let writeFailure = FailureLog()
 
-    func enforce(_ state: BlockState, now: Date, changed: Bool) -> [String] {
+    func enforce(_ state: BlockState, now: Date, changed: Bool) {
         guard state.browsers.contains(bundleID) else {
             // Not enforcing here: make sure none of our keys are left behind.
             let file = readFile() ?? [:]
             if FirefoxPolicy.managedKeys.contains(where: { file[$0] != nil }) || !readPreferences().isEmpty {
                 clear()
             }
-            return []
+            return
         }
         let policy = FirefoxPolicy(blockedDomains: state.effectiveBlocked(now: now))
         if !policy.isSatisfied(by: readFile()) || !policy.isSatisfied(by: readPreferences()) {
             if !changed { log("Firefox policy missing or modified; re-applying") }
             write(policy)
         }
-        // Firefox reads WebsiteFilter only at startup, so a new list needs a Firefox restart.
-        return changed ? [bundleID] : []
     }
 
     /// Removes the keys SiteLock manages (used by uninstall).

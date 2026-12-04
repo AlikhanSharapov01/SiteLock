@@ -22,10 +22,11 @@ public struct Client: Equatable, Sendable {
 /// The daemon's request handling and periodic work, free of sockets, files, browsers and
 /// timers: all of those are injected. Not thread-safe; the caller serializes every call.
 public final class SiteLockService {
-    /// Applies the state in the browsers and returns the bundle ids that were quit.
-    /// `onlyBrowser` limits it to one browser; together with `changed == false` it means that
-    /// browser was just switched off, and it is quit if it is running.
-    public typealias Enforce = (_ changed: Bool, _ onlyBrowser: String?) -> [String]
+    /// Applies the state in the browsers. `onlyBrowser` limits it to one browser; together with
+    /// `changed == false` it means that browser was just switched off.
+    public typealias Enforce = (_ changed: Bool, _ onlyBrowser: String?) -> Void
+    /// Quits the given browsers (and reopens them); returns the bundle ids that were running.
+    public typealias Quit = (_ bundleIDs: [String]) -> [String]
 
     public private(set) var state: BlockState
     private var password: PasswordRecord?
@@ -37,6 +38,7 @@ public final class SiteLockService {
     private let saveState: (BlockState) throws -> Void
     private let savePassword: (PasswordRecord) throws -> Void
     private let enforce: Enforce
+    private let quit: Quit
     private let uninstall: () -> Void
     private let log: (String) -> Void
 
@@ -45,6 +47,7 @@ public final class SiteLockService {
                 saveState: @escaping (BlockState) throws -> Void,
                 savePassword: @escaping (PasswordRecord) throws -> Void,
                 enforce: @escaping Enforce,
+                quit: @escaping Quit,
                 uninstall: @escaping () -> Void,
                 log: @escaping (String) -> Void = { _ in }) {
         self.state = state
@@ -54,6 +57,7 @@ public final class SiteLockService {
         self.saveState = saveState
         self.savePassword = savePassword
         self.enforce = enforce
+        self.quit = quit
         self.uninstall = uninstall
         self.log = log
     }
@@ -69,7 +73,14 @@ public final class SiteLockService {
             log("temporary unblock expired; re-blocking")
             do { try saveState(state) } catch { log("saving state failed: \(error)") }
         }
-        _ = enforce(expired, nil)
+        enforce(expired, nil)
+        if expired { _ = restart(state.browsers, for: .tightened) }
+    }
+
+    /// Quits those of `bundleIDs` that need a restart for `change`; returns the ones that were running.
+    private func restart(_ bundleIDs: [String], for change: ListChange) -> [String] {
+        let ids = bundleIDs.filter { Browser.byID($0)?.needsRestart(for: change) ?? false }
+        return ids.isEmpty ? [] : quit(ids)
     }
 
     // MARK: - Requests
@@ -122,12 +133,13 @@ public final class SiteLockService {
         } catch {
             return .failure("\(error)")
         }
-        let changed = next.effectiveBlocked(now: now) != state.effectiveBlocked(now: now)
+        let change = ListChange(from: state.effectiveBlocked(now: now), to: next.effectiveBlocked(now: now))
         state = next
         var quitIDs: [String] = []
-        if changed {
+        if change != .none {
             log("\(request.command.rawValue) \(request.domain ?? ""): applying new list")
-            quitIDs = enforce(true, nil)
+            enforce(true, nil)
+            quitIDs = restart(state.browsers, for: change)
         }
         return Response(ok: true, state: state, quitBrowsers: quitIDs)
     }
@@ -146,7 +158,8 @@ public final class SiteLockService {
         }
         state = next
         log("reblockNow \(rawDomain): applying new list")
-        return Response(ok: true, quitBrowsers: enforce(true, nil))
+        enforce(true, nil)
+        return Response(ok: true, quitBrowsers: restart(state.browsers, for: .tightened))
     }
 
     /// The caller is authenticated. Adds all entries in one change: one save, one enforcement pass.
@@ -158,12 +171,13 @@ public final class SiteLockService {
         } catch {
             return .failure("\(error)")
         }
-        let changed = next.effectiveBlocked(now: now) != state.effectiveBlocked(now: now)
+        let change = ListChange(from: state.effectiveBlocked(now: now), to: next.effectiveBlocked(now: now))
         state = next
         var quitIDs: [String] = []
-        if changed {
+        if change != .none {
             log("import: \(report.summary); applying new list")
-            quitIDs = enforce(true, nil)
+            enforce(true, nil)
+            quitIDs = restart(state.browsers, for: change)
         }
         var response = Response(ok: true, state: state, quitBrowsers: quitIDs)
         response.importReport = report
@@ -171,7 +185,7 @@ public final class SiteLockService {
     }
 
     /// The caller is authenticated. Turns enforcement in one browser on or off and restarts that
-    /// browser so it picks up (or drops) the policy.
+    /// browser if it needs a restart to pick up (or drop) the policy.
     private func setBrowser(_ request: Request) -> Response {
         let id = request.browser ?? ""
         var next = state
@@ -184,7 +198,9 @@ public final class SiteLockService {
         guard next != state else { return Response(ok: true, state: state, quitBrowsers: []) }
         state = next
         log("\(id): enforcement \(request.enabled == true ? "on" : "off")")
-        let quitIDs = enforce(request.enabled == true, id)
+        let enabled = request.enabled == true
+        enforce(enabled, id)
+        let quitIDs = restart([id], for: enabled ? .tightened : .loosened)
         return Response(ok: true, state: state, quitBrowsers: quitIDs)
     }
 

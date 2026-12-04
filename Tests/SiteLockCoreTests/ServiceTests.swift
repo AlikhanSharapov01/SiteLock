@@ -18,6 +18,7 @@ private final class Harness {
     var savedStates: [BlockState] = []
     var savedPasswords: [PasswordRecord] = []
     var enforceCalls: [(changed: Bool, only: String?)] = []
+    var quitCalls: [[String]] = []
     var quitResult: [String] = []
     var failSaves = false
     var uninstalls = 0
@@ -37,8 +38,9 @@ private final class Harness {
                 if failSaves { throw DiskFull() }
                 savedPasswords.append(r)
             },
-            enforce: { [unowned self] changed, only in
-                enforceCalls.append((changed, only))
+            enforce: { [unowned self] changed, only in enforceCalls.append((changed, only)) },
+            quit: { [unowned self] ids in
+                quitCalls.append(ids)
                 return quitResult
             },
             uninstall: { [unowned self] in uninstalls += 1 })
@@ -277,7 +279,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(h.enforceCalls.count, 2)
     }
 
-    func testQuitBrowsersComeFromEnforcement() {
+    func testQuitBrowsersComeFromQuit() {
         let h = Harness()
         h.quitResult = [Browser.firefoxID]
         XCTAssertEqual(send(h, .add, domain: "a.com").quitBrowsers, [Browser.firefoxID])
@@ -346,10 +348,43 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(h.savedStates.count, 1)
         XCTAssertEqual(h.enforceCalls.count, 2)
         XCTAssertTrue(h.enforceCalls[1].changed)
+        XCTAssertEqual(h.quitCalls, [[Browser.firefoxID]])
 
         h.service.tick(now: t0.addingTimeInterval(302))
         XCTAssertEqual(h.enforceCalls.count, 3)
         XCTAssertFalse(h.enforceCalls[2].changed)
         XCTAssertEqual(h.savedStates.count, 1)
+        XCTAssertEqual(h.quitCalls.count, 1)
+    }
+
+    func testRestartsOnlyBrowsersThatNeedIt() {
+        let safari = "com.apple.Safari"
+        let h = Harness(state: BlockState(domains: ["a.com", "b.com"], browsers: [Browser.firefoxID, chrome, safari]))
+        let all = [safari, chrome, Browser.firefoxID]
+        let notChrome = [safari, Browser.firefoxID]
+
+        XCTAssertTrue(send(h, .unblock, domain: "a.com", minutes: 10).ok)
+        XCTAssertEqual(h.quitCalls.last, notChrome)
+        XCTAssertTrue(send(h, .reblock, domain: "a.com").ok)
+        XCTAssertEqual(h.quitCalls.last, all)
+        XCTAssertTrue(send(h, .remove, domain: "b.com").ok)
+        XCTAssertEqual(h.quitCalls.last, notChrome)
+        XCTAssertTrue(send(h, .add, domain: "c.com").ok)
+        XCTAssertEqual(h.quitCalls.last, all)
+        XCTAssertEqual(h.quitCalls.count, 4)
+
+        h.service.tick(now: t0)
+        XCTAssertEqual(h.quitCalls.count, 4)
+
+        XCTAssertTrue(setBrowser(h, chrome, enabled: false).ok)
+        XCTAssertEqual(h.quitCalls.count, 4)
+        XCTAssertTrue(setBrowser(h, Browser.firefoxID, enabled: false).ok)
+        XCTAssertEqual(h.quitCalls.last, [Browser.firefoxID])
+        XCTAssertTrue(setBrowser(h, chrome, enabled: true).ok)
+        XCTAssertEqual(h.quitCalls.last, [chrome])
+
+        // A browser that is off is never restarted.
+        XCTAssertTrue(send(h, .add, domain: "d.com").ok)
+        XCTAssertEqual(h.quitCalls.last, [safari, chrome])
     }
 }

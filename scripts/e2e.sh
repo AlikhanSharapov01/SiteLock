@@ -88,6 +88,38 @@ if echo "$PAGE" | grep -q "Example Domain"; then
 fi
 echo "blocked"
 
+step "Running Chrome: unblock applies without a restart; expiry restarts and reopens it"
+CDP=http://127.0.0.1:9222
+LIVE_PROFILE=$(mktemp -d)
+"$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
+  --user-data-dir="$LIVE_PROFILE" --remote-debugging-port=9222 about:blank >/dev/null 2>&1 &
+LIVE_PID=$!
+wait_for 20 curl -s -o /dev/null "$CDP/json/version" || fail "headless Chrome with remote debugging did not start"
+tab_title() { # opens $SITE in a new tab of the running Chrome and prints that tab's title
+  local id
+  id=$(curl -s -X PUT "$CDP/json/new?$SITE" | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+  sleep 3
+  curl -s "$CDP/json/list" | python3 -c 'import json, sys; print(next((t["title"] for t in json.load(sys.stdin) if t["id"] == sys.argv[1]), ""))' "$id"
+}
+live_chrome_loads_site() { tab_title | grep -q "Example Domain"; }
+live_chrome_gone() { # exited (or a zombie not yet reaped)
+  local stat; stat=$(ps -p "$LIVE_PID" -o stat= 2>/dev/null || true)
+  [[ -z "$stat" || "$stat" == Z* ]]
+}
+reopen_logged() { sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep "reopened Google Chrome" >/dev/null; }
+! live_chrome_loads_site || fail "running Chrome loads $SITE while it is blocked"
+request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}"
+UNBLOCKED_AT=$(date +%s)
+! live_chrome_gone || fail "Chrome was quit for an unblock"
+wait_for 8 live_chrome_loads_site || fail "running Chrome did not apply the unblock within about 30 s"
+echo "unblocked without a restart after $(( $(date +%s) - UNBLOCKED_AT )) s"
+wait_for 90 live_chrome_gone || fail "Chrome was not restarted when the unblock expired"
+echo "console user: $(stat -f %Su /dev/console)"
+wait_for 10 reopen_logged || fail "sitelockd did not reopen Chrome after the expiry"
+echo "restarted and reopened"
+pkill -x "Google Chrome" || true
+rm -rf "$LIVE_PROFILE"
+
 site_reachable() { curl -s --max-time 10 -o /dev/null "$SITE"; }
 hosts_block_has() { # SiteLock block in /etc/hosts contains the given line
   sed -n '/^# BEGIN SiteLock/,/^# END SiteLock/p' /etc/hosts | grep -qxF "$1"

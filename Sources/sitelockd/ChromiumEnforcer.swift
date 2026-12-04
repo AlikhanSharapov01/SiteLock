@@ -15,18 +15,16 @@ final class ChromiumEnforcer: Enforcer {
         self.path = ChromiumPolicy.plistPath(for: browser.id)
     }
 
-    func enforce(_ state: BlockState, now: Date, changed: Bool) -> [String] {
+    func enforce(_ state: BlockState, now: Date, changed: Bool) {
         guard state.browsers.contains(browser.id) else {
             clear()
-            return []
+            return
         }
         let policy = ChromiumPolicy(blockedDomains: state.effectiveBlocked(now: now))
         if !policy.isSatisfied(by: readFile()) {
             if !changed { log("\(browser.name) policy missing or modified; re-applying") }
             write(policy)
         }
-        // Chromium reads policies at startup (and on its own schedule), so restart it on a change.
-        return changed ? [browser.id] : []
     }
 
     /// Removes the keys SiteLock manages, and the file if nothing else is in it.

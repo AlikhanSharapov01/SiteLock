@@ -9,6 +9,26 @@ public enum BrowserEngine: Sendable {
     case unsupported(String)
 }
 
+/// How the list a browser must block changed.
+public enum ListChange: Sendable, Equatable {
+    /// Nothing changed (a periodic re-check).
+    case none
+    /// Sites were only unblocked.
+    case loosened
+    /// At least one site became blocked.
+    case tightened
+
+    public init(from old: [String], to new: [String]) {
+        if !Set(new).isSubset(of: old) {
+            self = .tightened
+        } else if Set(old) != Set(new) {
+            self = .loosened
+        } else {
+            self = .none
+        }
+    }
+}
+
 public struct Browser: Hashable, Sendable, Identifiable {
     /// The bundle identifier.
     public let id: String
@@ -26,6 +46,17 @@ public struct Browser: Hashable, Sendable, Identifiable {
     public var unsupportedReason: String? {
         if case .unsupported(let reason) = engine { return reason }
         return nil
+    }
+
+    /// Whether the browser must be restarted to apply `change`. Chromium browsers reload their
+    /// policy file on their own, which is enough to unblock; blocking restarts them too, so pages
+    /// already open on a newly blocked site are reloaded and blocked. Firefox reads its policy only
+    /// at startup, and Safari keeps open connections to hosts the hosts file now blocks.
+    public func needsRestart(for change: ListChange) -> Bool {
+        switch (engine, change) {
+        case (_, .none), (.unsupported, _), (.chromium, .loosened): return false
+        default: return true
+        }
     }
 
     public static func == (a: Browser, b: Browser) -> Bool { a.id == b.id }

@@ -343,11 +343,8 @@ final class AppModel: ObservableObject {
 
     // MARK: - Private
 
-    /// Sends a change. Browsers the daemon had to quit to apply it are reopened if they were running.
+    /// Sends a change. The daemon reopens the browsers it had to quit to apply it.
     private func change(_ request: Request) async -> Bool {
-        let wasRunning = Browser.catalog.map(\.id).filter { id in
-            !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
-        }
         importSummary = nil
         guard let response = await perform(request) else { return false }
         if let newState = response.state { state = newState }
@@ -359,18 +356,7 @@ final class AppModel: ObservableObject {
             }
             importSummary = summary
         }
-        let quit = response.quitBrowsers ?? []
-        await relaunch(bundleIDs: quit.filter { wasRunning.contains($0) })
         return true
-    }
-
-    private func relaunch(bundleIDs: [String]) async {
-        guard !bundleIDs.isEmpty else { return }
-        try? await Task.sleep(nanoseconds: 1_000_000_000)
-        for id in bundleIDs {
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { continue }
-            _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: .init())
-        }
     }
 
     /// Runs a request, showing failures in `error`. Nil when it failed.
