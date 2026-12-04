@@ -79,13 +79,13 @@ final class Daemon {
             reopen = browsers.filter { runTool("/usr/bin/pgrep", ["-x", "-U", String(uid), $0.processName]) == 0 }
         }
         let names = Set(BrowserProcess.quit(processNames: browsers.map(\.processName)))
-        if let uid = user, !reopen.isEmpty {
+        if let uid = user {
             for browser in reopen {
                 // In the user's session and as the user: `open` run as root would start the browser as root.
-                runTool("/bin/launchctl", ["asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)",
-                                           "/usr/bin/open", "-g", "-b", browser.id])
+                let status = runTool("/bin/launchctl", ["asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)",
+                                                        "/usr/bin/open", "-g", "-b", browser.id])
+                log(status == 0 ? "reopened \(browser.name)" : "reopening \(browser.name) failed (exit \(status))")
             }
-            log("reopened \(reopen.map(\.name).joined(separator: ", "))")
         }
         return browsers.filter { names.contains($0.processName) }.map(\.id)
     }

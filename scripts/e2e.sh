@@ -116,6 +116,7 @@ echo "unblocked without a restart after $(( $(date +%s) - UNBLOCKED_AT )) s"
 wait_for 90 live_chrome_gone || fail "Chrome was not restarted when the unblock expired"
 echo "console user: $(stat -f %Su /dev/console)"
 wait_for 10 reopen_logged || fail "sitelockd did not reopen Chrome after the expiry"
+wait_for 20 pgrep -x "Google Chrome" >/dev/null || fail "Chrome is not running after the reopen"
 echo "restarted and reopened"
 pkill -x "Google Chrome" || true
 rm -rf "$LIVE_PROFILE"
