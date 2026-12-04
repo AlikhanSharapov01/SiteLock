@@ -81,12 +81,23 @@ final class Daemon {
         let names = Set(BrowserProcess.quit(processNames: browsers.map(\.processName)))
         if let uid = user {
             for browser in reopen {
-                // Off the service queue: `open` waits for the launch, which must not hold up requests.
+                // Off the service queue, so requests are not held up while the browser starts.
                 DispatchQueue.global().async {
                     // In the user's session and as the user: `open` run as root would start the browser as root.
-                    let status = runTool("/bin/launchctl", ["asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)",
-                                                            "/usr/bin/open", "-g", "-b", browser.id])
-                    log(status == 0 ? "reopened \(browser.name)" : "reopening \(browser.name) failed (exit \(status))")
+                    // Run from here, `open` starts the browser but may never return (seen in CI), so it
+                    // is stopped after 10 s; the browser running is what counts.
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+                    p.arguments = ["asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)",
+                                   "/usr/bin/open", "-g", "-b", browser.id]
+                    p.standardOutput = FileHandle.nullDevice
+                    p.standardError = FileHandle.nullDevice
+                    do { try p.run() } catch { log("reopening \(browser.name) failed: \(error)"); return }
+                    let deadline = Date().addingTimeInterval(10)
+                    while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+                    if p.isRunning { p.terminate() }
+                    let running = runTool("/usr/bin/pgrep", ["-x", "-U", String(uid), browser.processName]) == 0
+                    log(running ? "reopened \(browser.name)" : "reopening \(browser.name) failed")
                 }
             }
         }

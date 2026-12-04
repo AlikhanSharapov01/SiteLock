@@ -108,7 +108,9 @@ REPLY=$(request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":
 echo "$REPLY"
 echo "$REPLY" | grep -q '"quitBrowsers": \["com.google.Chrome"' || fail "the unblock did not quit Chrome"
 wait_for 20 chrome_reopened_since "$BEFORE" || fail "Chrome was not reopened after the unblock"
-wait_for 20 reopen_logged || fail "open did not return for Chrome within 20 s"
+wait_for 20 reopen_logged || fail "sitelockd did not log reopening Chrome within 20 s"
+sleep 1
+if pgrep -lx open; then fail "a stuck open process was left behind"; fi
 REOPENED=$(pgrep -nx "Google Chrome")
 echo "quit and reopened for the unblock"
 wait_for 90 chrome_reopened_since "$REOPENED" || fail "Chrome was not restarted and reopened when the unblock expired"
