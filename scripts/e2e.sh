@@ -100,11 +100,15 @@ chrome_reopened_since() { # the newest Chrome main process is not pid $1 (which 
   local pid; pid=$(pgrep -nx "Google Chrome" || true)
   [[ -n "$pid" && "$pid" != "$1" ]]
 }
+reopen_logged() { # sitelockd logged that `open` returned for Chrome
+  sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep "reopened Google Chrome" >/dev/null
+}
 BEFORE=$(pgrep -nx "Google Chrome")
 REPLY=$(request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}")
 echo "$REPLY"
 echo "$REPLY" | grep -q '"quitBrowsers": \["com.google.Chrome"' || fail "the unblock did not quit Chrome"
 wait_for 20 chrome_reopened_since "$BEFORE" || fail "Chrome was not reopened after the unblock"
+wait_for 20 reopen_logged || fail "open did not return for Chrome within 20 s"
 REOPENED=$(pgrep -nx "Google Chrome")
 echo "quit and reopened for the unblock"
 wait_for 90 chrome_reopened_since "$REOPENED" || fail "Chrome was not restarted and reopened when the unblock expired"
