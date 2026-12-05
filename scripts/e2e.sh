@@ -13,6 +13,7 @@ PASSWORD=ci-password-1
 FIREFOX_PLIST=/Library/Preferences/org.mozilla.firefox.plist
 CHROME_PLIST="/Library/Managed Preferences/com.google.Chrome.plist"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+FIREFOX="/Applications/Firefox.app/Contents/MacOS/firefox"
 EDGE_APP="/Applications/Microsoft Edge.app"
 EDGE="$EDGE_APP/Contents/MacOS/Microsoft Edge"
 EDGE_PLIST="/Library/Managed Preferences/com.microsoft.Edge.plist"
@@ -95,11 +96,15 @@ if echo "$PAGE" | grep -q "Example Domain"; then
 fi
 echo "blocked"
 
-step "Running Chrome: an unblock and its expiry restart Chrome and reopen it"
+step "Running Chrome and Firefox: an unblock and its expiry restart them and reopen them"
 LIVE_PROFILE=$(mktemp -d)
 "$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
   --user-data-dir="$LIVE_PROFILE" about:blank >/dev/null 2>&1 &
 wait_for 20 pgrep -x "Google Chrome" >/dev/null || fail "headless Chrome did not start"
+[[ -x "$FIREFOX" ]] || fail "Firefox is not installed on this runner"
+FX_PROFILE=$(mktemp -d)
+"$FIREFOX" --headless --no-remote --profile "$FX_PROFILE" about:blank >/dev/null 2>&1 &
+wait_for 20 pgrep -x firefox >/dev/null || fail "headless Firefox did not start"
 echo "console user: $(stat -f %Su /dev/console)"
 chrome_reopened_since() { # the newest Chrome main process is not pid $1 (which was quit)
   local pid; pid=$(pgrep -nx "Google Chrome" || true)
@@ -111,9 +116,10 @@ reopen_logged() { # sitelockd logged that it reopened the browser named $1
 BEFORE=$(pgrep -nx "Google Chrome")
 REPLY=$(request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}")
 echo "$REPLY"
-echo "$REPLY" | grep -q '"quitBrowsers": \["com.google.Chrome"' || fail "the unblock did not quit Chrome"
+echo "$REPLY" | grep -q '"quitBrowsers": \["com.google.Chrome", "org.mozilla.firefox"\]' || fail "the unblock did not quit Chrome and Firefox"
 wait_for 20 chrome_reopened_since "$BEFORE" || fail "Chrome was not reopened after the unblock"
 wait_for 20 reopen_logged "Google Chrome" || fail "sitelockd did not log reopening Chrome within 20 s"
+wait_for 20 reopen_logged "Firefox" || fail "sitelockd did not log reopening Firefox within 20 s"
 sleep 1
 if pgrep -lx open; then fail "a stuck open process was left behind"; fi
 REOPENED=$(pgrep -nx "Google Chrome")
@@ -121,7 +127,8 @@ echo "quit and reopened for the unblock"
 wait_for 90 chrome_reopened_since "$REOPENED" || fail "Chrome was not restarted and reopened when the unblock expired"
 echo "quit and reopened when the unblock expired"
 pkill -x "Google Chrome" || true
-rm -rf "$LIVE_PROFILE"
+pkill -x firefox || true
+rm -rf "$LIVE_PROFILE" "$FX_PROFILE"
 
 step "Edge: found by its app id, restarted and reopened when turned on, blocks $SITE"
 EDGE_ID=$(defaults read "$EDGE_APP/Contents/Info" CFBundleIdentifier)
