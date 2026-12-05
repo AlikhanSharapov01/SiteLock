@@ -17,6 +17,8 @@ SITE=https://example.com
 
 step() { echo; echo "== $*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# On any failure, show what sitelockd logged.
+trap 'status=$?; if (( status != 0 )); then echo "== sitelockd log"; sudo log show --last 10m --predicate "subsystem == \"local.sitelock\""; fi' EXIT
 
 # One JSON request per connection, like the app.
 request() {
@@ -87,6 +89,34 @@ if echo "$PAGE" | grep -q "Example Domain"; then
   fail "Chrome still loads $SITE: the Managed Preferences policy is not honoured"
 fi
 echo "blocked"
+
+step "Running Chrome: an unblock and its expiry restart Chrome and reopen it"
+LIVE_PROFILE=$(mktemp -d)
+"$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
+  --user-data-dir="$LIVE_PROFILE" about:blank >/dev/null 2>&1 &
+wait_for 20 pgrep -x "Google Chrome" >/dev/null || fail "headless Chrome did not start"
+echo "console user: $(stat -f %Su /dev/console)"
+chrome_reopened_since() { # the newest Chrome main process is not pid $1 (which was quit)
+  local pid; pid=$(pgrep -nx "Google Chrome" || true)
+  [[ -n "$pid" && "$pid" != "$1" ]]
+}
+reopen_logged() { # sitelockd logged that `open` returned for Chrome
+  sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep "reopened Google Chrome" >/dev/null
+}
+BEFORE=$(pgrep -nx "Google Chrome")
+REPLY=$(request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}")
+echo "$REPLY"
+echo "$REPLY" | grep -q '"quitBrowsers": \["com.google.Chrome"' || fail "the unblock did not quit Chrome"
+wait_for 20 chrome_reopened_since "$BEFORE" || fail "Chrome was not reopened after the unblock"
+wait_for 20 reopen_logged || fail "sitelockd did not log reopening Chrome within 20 s"
+sleep 1
+if pgrep -lx open; then fail "a stuck open process was left behind"; fi
+REOPENED=$(pgrep -nx "Google Chrome")
+echo "quit and reopened for the unblock"
+wait_for 90 chrome_reopened_since "$REOPENED" || fail "Chrome was not restarted and reopened when the unblock expired"
+echo "quit and reopened when the unblock expired"
+pkill -x "Google Chrome" || true
+rm -rf "$LIVE_PROFILE"
 
 site_reachable() { curl -s --max-time 10 -o /dev/null "$SITE"; }
 hosts_block_has() { # SiteLock block in /etc/hosts contains the given line

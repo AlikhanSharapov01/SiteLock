@@ -35,6 +35,7 @@ final class Daemon {
             saveState: { try Storage.save($0, to: Paths.stateFile) },
             savePassword: { try Storage.save($0, to: Paths.passwordFile) },
             enforce: { [unowned self] changed, only in self.enforce(changed: changed, only: only) },
+            quit: { [unowned self] in self.quit($0) },
             uninstall: { [unowned self] in self.beginUninstall() },
             log: { log($0) })
         self.service = service
@@ -60,23 +61,46 @@ final class Daemon {
 
     // MARK: - Wiring for the service
 
-    /// Applies the state in every browser (or only `bundleID`). Returns the bundle ids of the
-    /// browsers that were quit, all of them in one pass. With `bundleID` and `changed == false`
-    /// the browser was just switched off: it is quit so it drops the policy.
-    private func enforce(changed: Bool, only bundleID: String?) -> [String] {
+    /// Applies the state in every browser (or only `bundleID`).
+    private func enforce(changed: Bool, only bundleID: String?) {
         let now = Date()
-        var toQuit: [String] = []
         for enforcer in enforcers where bundleID == nil || enforcer.bundleID == bundleID {
-            toQuit += enforcer.enforce(service.state, now: now, changed: changed)
+            enforcer.enforce(service.state, now: now, changed: changed)
         }
-        if let bundleID, !changed { toQuit = [bundleID] }
-        return quit(toQuit)
     }
 
-    /// Quits the given browsers together; returns the bundle ids that were running.
+    /// Quits the given browsers together, then reopens in the background those the user at the
+    /// screen had open, so they load the new policy. Returns the bundle ids that were running.
     private func quit(_ bundleIDs: [String]) -> [String] {
         let browsers = bundleIDs.compactMap { Browser.byID($0) }
+        let user = Self.consoleUser()
+        var reopen: [Browser] = []
+        if let uid = user {
+            reopen = browsers.filter { runTool("/usr/bin/pgrep", ["-x", "-U", String(uid), $0.processName]) == 0 }
+        }
         let names = Set(BrowserProcess.quit(processNames: browsers.map(\.processName)))
+        if let uid = user {
+            for browser in reopen {
+                // Off the service queue, so requests are not held up while the browser starts.
+                DispatchQueue.global().async {
+                    // In the user's session and as the user: `open` run as root would start the browser as root.
+                    // Run from here, `open` starts the browser but may never return (seen in CI), so it
+                    // is stopped after 10 s; the browser running is what counts.
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+                    p.arguments = ["asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)",
+                                   "/usr/bin/open", "-g", "-b", browser.id]
+                    p.standardOutput = FileHandle.nullDevice
+                    p.standardError = FileHandle.nullDevice
+                    do { try p.run() } catch { log("reopening \(browser.name) failed: \(error)"); return }
+                    let deadline = Date().addingTimeInterval(10)
+                    while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+                    if p.isRunning { p.terminate() }
+                    let running = runTool("/usr/bin/pgrep", ["-x", "-U", String(uid), browser.processName]) == 0
+                    log(running ? "reopened \(browser.name)" : "reopening \(browser.name) failed")
+                }
+            }
+        }
         return browsers.filter { names.contains($0.processName) }.map(\.id)
     }
 
@@ -119,6 +143,13 @@ extension Daemon {
         var gid: gid_t = 0
         guard getpeereid(fd, &uid, &gid) == 0 else { return Client(uid: UInt32.max, isAdmin: false) }
         return Client(uid: uid, isAdmin: needsAdmin && isAdmin(uid: uid))
+    }
+
+    /// The uid of the user logged in at the screen; nil at the login window.
+    static func consoleUser() -> uid_t? {
+        guard let owner = (try? FileManager.default.attributesOfItem(atPath: "/dev/console"))?[.ownerAccountID] as? NSNumber,
+              owner.uint32Value != 0 else { return nil }
+        return owner.uint32Value
     }
 
     /// Root, or a member of the `admin` group.

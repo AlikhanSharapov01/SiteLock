@@ -133,7 +133,8 @@ private final class ImportHarness {
                 saves += 1
             },
             savePassword: { _ in },
-            enforce: { [unowned self] changed, _ in enforces.append(changed); return ["org.mozilla.firefox"] },
+            enforce: { [unowned self] changed, _ in enforces.append(changed) },
+            quit: { $0 },
             uninstall: {})
     }
 }

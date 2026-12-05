@@ -7,19 +7,17 @@ final class HostsEnforcer: Enforcer {
     let bundleID = "com.apple.Safari"
     private let writeFailure = FailureLog()
 
-    func enforce(_ state: BlockState, now: Date, changed: Bool) -> [String] {
+    func enforce(_ state: BlockState, now: Date, changed: Bool) {
         guard state.browsers.contains(bundleID) else {
             clear()
-            return []
+            return
         }
         let policy = HostsPolicy(blockedDomains: state.effectiveBlocked(now: now))
-        guard let current = readFile() else { return [] }
+        guard let current = readFile() else { return }
         if !policy.isSatisfied(by: current) {
             if !changed { log("\(HostsPolicy.path) block missing or modified; re-applying") }
             write(policy.apply(to: current))
         }
-        // Safari keeps resolved addresses for a while, so restart it on a change.
-        return changed ? [bundleID] : []
     }
 
     /// Removes the SiteLock block; does nothing when it is not there.
