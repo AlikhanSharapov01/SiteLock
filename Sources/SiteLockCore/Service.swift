@@ -94,13 +94,22 @@ public final class SiteLockService {
             return setup(request.password ?? "")
         case .status:
             var response = Response(ok: true, initialized: password != nil || passwordUnreadable)
-            response.status = Status(
+            var status = Status(
                 domainCount: state.domains.count, browsers: state.browsers,
                 unblocks: state.unblocks.filter { $0.value > now },
                 initialized: password != nil || passwordUnreadable)
+            let profile = state.activeProfile
+            status.profileName = profile.name
+            status.profileColor = profile.color
+            status.freeUnblocks = profile.allowances.reduce(into: [:]) { result, entry in
+                result[entry.key] = FreeUnblocks(left: state.freeUnblocksLeft(entry.key, now: now), perWeek: entry.value)
+            }
+            response.status = status
             return response
         case .reblockNow:
             return reblockNow(request.domain ?? "", now: now)
+        case .freeUnblock:
+            return freeUnblock(request.domain ?? "", minutes: request.minutes ?? 0, now: now)
         default:
             break
         }
@@ -118,18 +127,31 @@ public final class SiteLockService {
         do {
             let domain = { try Domain.normalize(request.domain ?? "") }
             switch request.command {
-            case .list, .hello, .setup, .changePassword, .uninstall, .setBrowser, .importDomains, .status, .reblockNow: break
-            case .add: try next.add(domain())
-            case .remove: try next.remove(domain())
+            case .list, .hello, .setup, .changePassword, .uninstall, .setBrowser, .importDomains, .status, .reblockNow,
+                 .freeUnblock: break
+            case .add: try next.add(domain(), profile: request.profile)
+            case .remove: try next.remove(domain(), profile: request.profile)
             case .unblock: try next.unblock(domain(), minutes: request.minutes ?? 0, now: now)
             case .reblock: try next.reblock(domain())
-            case .edit: try next.rename(domain(), to: Domain.normalize(request.newDomain ?? ""))
+            case .edit: try next.rename(domain(), to: Domain.normalize(request.newDomain ?? ""), profile: request.profile)
+            case .setAllowance: try next.setAllowance(domain(), perWeek: request.count ?? 0, profile: request.profile)
+            case .saveProfile:
+                let (name, details, color) = (request.name ?? "", request.details ?? "", request.color ?? "")
+                if let id = request.profile {
+                    try next.editProfile(id, name: name, details: details, color: color)
+                } else {
+                    try next.addProfile(name: name, details: details, color: color)
+                }
+            case .removeProfile: try next.removeProfile(request.profile ?? "")
+            case .activateProfile: try next.activateProfile(request.profile ?? "")
+            case .copyList: try next.copyList(from: request.sourceProfile ?? "", to: request.profile ?? state.activeProfileID)
             }
             if next != state { try saveState(next) }
         } catch {
             return .failure("\(error)")
         }
         let changed = next.effectiveBlocked(now: now) != state.effectiveBlocked(now: now)
+        if next.activeProfileID != state.activeProfileID { log("profile \(next.activeProfile.name) is now active") }
         state = next
         var quitIDs: [String] = []
         if changed {
@@ -158,10 +180,28 @@ public final class SiteLockService {
         return Response(ok: true, quitBrowsers: quit(state.browsers))
     }
 
+    /// No password needed: uses one of the free unblocks a week the password holder gave `domain`.
+    /// The response carries no list, since the caller is not authenticated.
+    private func freeUnblock(_ rawDomain: String, minutes: Int, now: Date) -> Response {
+        var next = state
+        do {
+            let domain = try Domain.normalize(rawDomain)
+            try next.freeUnblock(domain, minutes: minutes, now: now)
+            try saveState(next)
+        } catch {
+            return .failure("\(error)")
+        }
+        state = next
+        log("freeUnblock \(rawDomain) for \(minutes) min: applying new list")
+        enforce(true, nil)
+        return Response(ok: true, quitBrowsers: quit(state.browsers))
+    }
+
     /// The caller is authenticated. Adds all entries in one change: one save, one enforcement pass.
     private func importDomains(_ request: Request, now: Date) -> Response {
+        guard state.profile(request.profile) != nil else { return .failure("\(BlockStateError.profileNotFound)") }
         var next = state
-        let report = next.importDomains(request.domains ?? [])
+        let report = next.importDomains(request.domains ?? [], profile: request.profile)
         do {
             if next != state { try saveState(next) }
         } catch {

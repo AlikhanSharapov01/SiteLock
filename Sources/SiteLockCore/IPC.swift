@@ -33,7 +33,8 @@ public enum Paths {
 }
 
 /// One request per connection: a single JSON object terminated by "\n".
-/// Every command except `hello` and `setup` must carry the SiteLock password.
+/// Every command except `hello`, `setup`, `status`, `reblockNow` and `freeUnblock` must carry
+/// the SiteLock password.
 public struct Request: Codable, Equatable, Sendable {
     public enum Command: String, Codable, Sendable {
         case hello      // -> initialized flag, no auth
@@ -47,6 +48,12 @@ public struct Request: Codable, Equatable, Sendable {
         case importDomains  // add the raw entries in `domains` in one change
         case status         // -> `status`, no auth
         case reblockNow     // end the temporary unblock of `domain` early, no auth (only tightens blocking)
+        case freeUnblock    // unblock `domain` for `minutes` with one of its free unblocks this week, no auth
+        case setAllowance   // free unblocks a week (`count`) for `domain` in `profile`
+        case saveProfile    // create (`profile` nil) or edit a profile: `name`, `details`, `color`
+        case removeProfile  // delete `profile`
+        case activateProfile // make `profile` the enforced one
+        case copyList       // add the sites of `sourceProfile` to `profile`
     }
 
     public var command: Command
@@ -59,6 +66,16 @@ public struct Request: Codable, Equatable, Sendable {
     public var enabled: Bool? = nil
     /// Only for `importDomains`: raw lines of an exported list.
     public var domains: [String]? = nil
+    /// The profile id a change applies to; nil means the active profile.
+    public var profile: String? = nil
+    /// Only for `copyList`.
+    public var sourceProfile: String? = nil
+    /// Only for `saveProfile`.
+    public var name: String? = nil
+    public var details: String? = nil
+    public var color: String? = nil
+    /// Only for `setAllowance`: free unblocks a week.
+    public var count: Int? = nil
     public var minutes: Int?
     public var newPassword: String?
 
@@ -107,12 +124,28 @@ public struct Status: Codable, Equatable, Sendable {
     /// Active temporary unblocks only (domain -> expiry).
     public var unblocks: [String: Date]
     public var initialized: Bool
+    /// The active profile (nil from daemons older than 1.6.0).
+    public var profileName: String? = nil
+    public var profileColor: String? = nil
+    /// Sites of the active profile that have free unblocks a week: domain -> unblocks left
+    /// in the last 7 days and the weekly number.
+    public var freeUnblocks: [String: FreeUnblocks]? = nil
 
     public init(domainCount: Int, browsers: [String], unblocks: [String: Date], initialized: Bool) {
         self.domainCount = domainCount
         self.browsers = browsers
         self.unblocks = unblocks
         self.initialized = initialized
+    }
+}
+
+public struct FreeUnblocks: Codable, Equatable, Sendable {
+    public var left: Int
+    public var perWeek: Int
+
+    public init(left: Int, perWeek: Int) {
+        self.left = left
+        self.perWeek = perWeek
     }
 }
 

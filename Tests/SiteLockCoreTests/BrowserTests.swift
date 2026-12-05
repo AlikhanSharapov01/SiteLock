@@ -26,7 +26,9 @@ final class BrowserTests: XCTestCase {
         let json = Data(#"{"domains":["b.com","a.com"],"unblocks":{}}"#.utf8)
         let state = try Wire.decode(BlockState.self, from: json)
         XCTAssertEqual(state.browsers, ["org.mozilla.firefox"])
-        XCTAssertEqual(state.domains, ["b.com", "a.com"])
+        // The list becomes the "Default" profile (sorted, as SiteLock always wrote it).
+        XCTAssertEqual(state.domains, ["a.com", "b.com"])
+        XCTAssertEqual(state.profiles.map(\.name), ["Default"])
     }
 
     func testStateRoundTripKeepsBrowsers() throws {
