@@ -46,7 +46,7 @@ struct ProfileDetailView: View {
                     List(viewed.domains, id: \.self) { domain in
                         SiteRow(domain: domain, now: context.date)
                     }
-                    .listStyle(.inset(alternatesRowBackgrounds: true))
+                    .listStyle(.inset)
                 }
             }
         }
