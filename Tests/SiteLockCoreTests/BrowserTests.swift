@@ -14,6 +14,14 @@ final class BrowserTests: XCTestCase {
         XCTAssertFalse(Browser.byID("company.thebrowser.Browser")!.isSupported)
     }
 
+    func testEdgeAppIDDiffersFromItsPolicyDomain() {
+        let edge = Browser.byID("com.microsoft.Edge")!
+        XCTAssertEqual(edge.appID, "com.microsoft.edgemac")
+        XCTAssertEqual(ChromiumPolicy.plistPath(for: edge.id),
+                       "/Library/Managed Preferences/com.microsoft.Edge.plist")
+        XCTAssertEqual(Browser.byID("com.google.Chrome")!.appID, "com.google.Chrome")
+    }
+
     func testOldStateWithoutBrowsersDefaultsToFirefox() throws {
         let json = Data(#"{"domains":["b.com","a.com"],"unblocks":{}}"#.utf8)
         let state = try Wire.decode(BlockState.self, from: json)

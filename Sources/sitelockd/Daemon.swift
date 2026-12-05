@@ -89,7 +89,7 @@ final class Daemon {
                     let p = Process()
                     p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
                     p.arguments = ["asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)",
-                                   "/usr/bin/open", "-g", "-b", browser.id]
+                                   "/usr/bin/open", "-g", "-b", browser.appID]
                     p.standardOutput = FileHandle.nullDevice
                     p.standardError = FileHandle.nullDevice
                     do { try p.run() } catch { log("reopening \(browser.name) failed: \(error)"); return }
