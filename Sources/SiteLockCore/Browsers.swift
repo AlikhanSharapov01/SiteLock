@@ -10,12 +10,22 @@ public enum BrowserEngine: Sendable {
 }
 
 public struct Browser: Hashable, Sendable, Identifiable {
-    /// The bundle identifier.
+    /// SiteLock's key for the browser and its policy domain; the bundle identifier unless `appID` differs.
     public let id: String
     public let name: String
     public let engine: BrowserEngine
     /// Exact process name of the main process (for `pkill -x`).
     public let processName: String
+    /// The app's bundle identifier, for finding and opening it.
+    public let appID: String
+
+    init(id: String, name: String, engine: BrowserEngine, processName: String, appID: String? = nil) {
+        self.id = id
+        self.name = name
+        self.engine = engine
+        self.processName = processName
+        self.appID = appID ?? id
+    }
 
     public var isSupported: Bool {
         if case .unsupported = engine { return false }
@@ -36,7 +46,9 @@ public struct Browser: Hashable, Sendable, Identifiable {
     public static let catalog: [Browser] = [
         Browser(id: firefoxID, name: "Firefox", engine: .firefox, processName: "firefox"),
         Browser(id: "com.google.Chrome", name: "Google Chrome", engine: .chromium, processName: "Google Chrome"),
-        Browser(id: "com.microsoft.Edge", name: "Microsoft Edge", engine: .chromium, processName: "Microsoft Edge"),
+        // Every Edge channel reads policies from com.microsoft.Edge; the app itself is com.microsoft.edgemac.
+        Browser(id: "com.microsoft.Edge", name: "Microsoft Edge", engine: .chromium, processName: "Microsoft Edge",
+                appID: "com.microsoft.edgemac"),
         Browser(id: "com.brave.Browser", name: "Brave", engine: .chromium, processName: "Brave Browser"),
         Browser(id: "com.vivaldi.Vivaldi", name: "Vivaldi", engine: .chromium, processName: "Vivaldi"),
         Browser(id: "org.chromium.Chromium", name: "Chromium", engine: .chromium, processName: "Chromium"),

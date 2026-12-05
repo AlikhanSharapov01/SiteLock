@@ -336,7 +336,7 @@ final class AppModel: ObservableObject {
     /// Browsers installed on this Mac, plus enabled ones that are gone (so they can be turned off).
     var installedBrowsers: [Browser] {
         Browser.catalog.filter { browser in
-            NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.id) != nil
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.appID) != nil
                 || state.browsers.contains(browser.id)
         }
     }

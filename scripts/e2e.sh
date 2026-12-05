@@ -13,6 +13,9 @@ PASSWORD=ci-password-1
 FIREFOX_PLIST=/Library/Preferences/org.mozilla.firefox.plist
 CHROME_PLIST="/Library/Managed Preferences/com.google.Chrome.plist"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+EDGE_APP="/Applications/Microsoft Edge.app"
+EDGE="$EDGE_APP/Contents/MacOS/Microsoft Edge"
+EDGE_PLIST="/Library/Managed Preferences/com.microsoft.Edge.plist"
 SITE=https://example.com
 
 step() { echo; echo "== $*"; }
@@ -40,10 +43,10 @@ sys.exit(0 if reply.get("ok") else 1)
 EOF
 }
 
-# Prints the page Chrome renders for $SITE (fresh profile each time).
+# Prints the page Chrome (or the browser binary given) renders for $SITE (fresh profile each time).
 chrome_page() {
-  local profile; profile=$(mktemp -d)
-  "$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
+  local bin=${1:-$CHROME} profile; profile=$(mktemp -d)
+  "$bin" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
     --user-data-dir="$profile" --virtual-time-budget=5000 --dump-dom "$SITE" 2>/dev/null || true
   rm -rf "$profile"
 }
@@ -57,6 +60,8 @@ wait_for() { # seconds, command...
 step "Baseline: Chrome loads $SITE"
 [[ -x "$CHROME" ]] || fail "Google Chrome is not installed on this runner"
 chrome_page | grep -q "Example Domain" || fail "baseline page did not load"
+[[ -x "$EDGE" ]] || fail "Microsoft Edge is not installed on this runner"
+chrome_page "$EDGE" | grep -q "Example Domain" || fail "baseline page did not load in Edge"
 
 step "Install"
 sudo "$DAEMON" install
@@ -100,15 +105,15 @@ chrome_reopened_since() { # the newest Chrome main process is not pid $1 (which 
   local pid; pid=$(pgrep -nx "Google Chrome" || true)
   [[ -n "$pid" && "$pid" != "$1" ]]
 }
-reopen_logged() { # sitelockd logged that `open` returned for Chrome
-  sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep "reopened Google Chrome" >/dev/null
+reopen_logged() { # sitelockd logged that it reopened the browser named $1
+  sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep "reopened $1" >/dev/null
 }
 BEFORE=$(pgrep -nx "Google Chrome")
 REPLY=$(request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}")
 echo "$REPLY"
 echo "$REPLY" | grep -q '"quitBrowsers": \["com.google.Chrome"' || fail "the unblock did not quit Chrome"
 wait_for 20 chrome_reopened_since "$BEFORE" || fail "Chrome was not reopened after the unblock"
-wait_for 20 reopen_logged || fail "sitelockd did not log reopening Chrome within 20 s"
+wait_for 20 reopen_logged "Google Chrome" || fail "sitelockd did not log reopening Chrome within 20 s"
 sleep 1
 if pgrep -lx open; then fail "a stuck open process was left behind"; fi
 REOPENED=$(pgrep -nx "Google Chrome")
@@ -117,6 +122,26 @@ wait_for 90 chrome_reopened_since "$REOPENED" || fail "Chrome was not restarted 
 echo "quit and reopened when the unblock expired"
 pkill -x "Google Chrome" || true
 rm -rf "$LIVE_PROFILE"
+
+step "Edge: found by its app id, restarted and reopened when turned on, blocks $SITE"
+EDGE_ID=$(defaults read "$EDGE_APP/Contents/Info" CFBundleIdentifier)
+echo "Edge app id: $EDGE_ID"
+[[ "$EDGE_ID" == "com.microsoft.edgemac" ]] || fail "Edge's app id is $EDGE_ID, not com.microsoft.edgemac"
+EDGE_PROFILE=$(mktemp -d)
+"$EDGE" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
+  --user-data-dir="$EDGE_PROFILE" about:blank >/dev/null 2>&1 &
+wait_for 20 pgrep -x "Microsoft Edge" >/dev/null || fail "headless Edge did not start"
+REPLY=$(request "{\"command\":\"setBrowser\",\"password\":\"$PASSWORD\",\"browser\":\"com.microsoft.Edge\",\"enabled\":true}")
+echo "$REPLY"
+echo "$REPLY" | grep -q '"quitBrowsers": \["com.microsoft.Edge"' || fail "turning Edge on did not quit it"
+wait_for 20 reopen_logged "Microsoft Edge" || fail "sitelockd did not reopen Edge within 20 s"
+pkill -x "Microsoft Edge" || true
+rm -rf "$EDGE_PROFILE"
+sudo plutil -p "$EDGE_PLIST" | grep -q '"example.com"' || fail "Edge URLBlocklist missing"
+PAGE=$(chrome_page "$EDGE")
+echo "$PAGE" | grep -o 'ERR_[A-Z_]*' | sort -u || true
+if echo "$PAGE" | grep -q "Example Domain"; then fail "Edge still loads $SITE"; fi
+echo "blocked"
 
 site_reachable() { curl -s --max-time 10 -o /dev/null "$SITE"; }
 hosts_block_has() { # SiteLock block in /etc/hosts contains the given line
@@ -150,7 +175,7 @@ if printf 'wrong-password\n' | sudo "$DAEMON" uninstall; then fail "uninstall ac
 printf '%s\n' "$PASSWORD" | sudo "$DAEMON" uninstall
 ! sudo launchctl print system/local.sitelock.daemon >/dev/null 2>&1 || fail "LaunchDaemon still loaded"
 for f in /Library/PrivilegedHelperTools/sitelockd /Library/LaunchDaemons/local.sitelock.daemon.plist \
-         "/Library/Application Support/SiteLock" "$CHROME_PLIST"; do
+         "/Library/Application Support/SiteLock" "$CHROME_PLIST" "$EDGE_PLIST"; do
   if sudo test -e "$f"; then fail "$f left behind"; fi
 done
 ! sudo plutil -p "$FIREFOX_PLIST" 2>/dev/null | grep -q WebsiteFilter || fail "Firefox policy left behind"
@@ -159,5 +184,6 @@ done
 
 step "Chrome loads $SITE again"
 chrome_page | grep -q "Example Domain" || fail "page still blocked after uninstall"
+chrome_page "$EDGE" | grep -q "Example Domain" || fail "page still blocked in Edge after uninstall"
 
 echo; echo "e2e passed"
