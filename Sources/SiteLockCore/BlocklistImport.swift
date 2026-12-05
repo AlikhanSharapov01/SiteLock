@@ -33,8 +33,10 @@ public struct ImportReport: Codable, Equatable, Sendable {
 extension BlockState {
     /// Adds every valid, new entry in one change. Blank lines and lines starting with "#" are
     /// ignored (not counted). Entries beyond `maxDomains` are skipped and counted in `overLimit`.
-    public mutating func importDomains(_ entries: [String]) -> ImportReport {
+    /// They go to profile `profileID` (nil: the active one), which must exist.
+    public mutating func importDomains(_ entries: [String], profile profileID: String? = nil) -> ImportReport {
         var report = ImportReport()
+        let domains = profile(profileID)?.domains ?? []
         var seen = Set(domains)
         var fresh: [String] = []
         for raw in entries {
@@ -50,7 +52,7 @@ extension BlockState {
             seen.insert(domain)
             fresh.append(domain)
         }
-        for domain in fresh { try? add(domain) }
+        for domain in fresh { try? add(domain, profile: profileID) }
         report.added = fresh.count
         return report
     }

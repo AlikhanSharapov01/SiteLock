@@ -177,6 +177,29 @@ echo "unblocked"
 request "{\"command\":\"setBrowser\",\"password\":\"$PASSWORD\",\"browser\":\"com.apple.Safari\",\"enabled\":true}"
 wait_for 10 hosts_block_has "0.0.0.0 example.com" || fail "/etc/hosts block not written on re-enable"
 
+step "Free unblocks work without the password, once a week here"
+chrome_blocks() { sudo plutil -p "$CHROME_PLIST" 2>/dev/null | grep -q "\"$1\""; }
+request "{\"command\":\"setAllowance\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"count\":1}" >/dev/null
+request '{"command":"status"}' | grep -q '"example.com": {"left": 1, "perWeek": 1}' || fail "status does not offer the free unblock"
+request '{"command":"freeUnblock","domain":"example.com","minutes":1}' || fail "the free unblock was refused"
+if chrome_blocks example.com; then fail "Chrome still blocks example.com during the free unblock"; fi
+request '{"command":"reblockNow","domain":"example.com"}' >/dev/null
+chrome_blocks example.com || fail "example.com not blocked again after Re-block now"
+if request '{"command":"freeUnblock","domain":"example.com","minutes":1}'; then fail "a used-up free unblock was accepted"; fi
+echo "one free unblock used, the second refused"
+
+step "Profiles: only the active profile's list is blocked"
+REPLY=$(request "{\"command\":\"saveProfile\",\"password\":\"$PASSWORD\",\"name\":\"Holidays\",\"details\":\"\",\"color\":\"green\"}")
+HOLIDAYS=$(echo "$REPLY" | python3 -c 'import json, sys; print(next(p["id"] for p in json.load(sys.stdin)["state"]["profiles"] if p["name"] == "Holidays"))')
+request "{\"command\":\"add\",\"password\":\"$PASSWORD\",\"domain\":\"example.org\",\"profile\":\"$HOLIDAYS\"}" >/dev/null
+if chrome_blocks example.org; then fail "a site of an inactive profile is blocked"; fi
+request "{\"command\":\"activateProfile\",\"password\":\"$PASSWORD\",\"profile\":\"$HOLIDAYS\"}" >/dev/null
+chrome_blocks example.org || fail "the activated profile's site is not blocked"
+if chrome_blocks example.com; then fail "a site of the previous profile is still blocked"; fi
+request "{\"command\":\"activateProfile\",\"password\":\"$PASSWORD\",\"profile\":\"default\"}" >/dev/null
+chrome_blocks example.com || fail "switching back did not block example.com"
+echo "profiles switch the blocked list"
+
 step "Uninstall needs the password"
 if printf 'wrong-password\n' | sudo "$DAEMON" uninstall; then fail "uninstall accepted a wrong password"; fi
 printf '%s\n' "$PASSWORD" | sudo "$DAEMON" uninstall

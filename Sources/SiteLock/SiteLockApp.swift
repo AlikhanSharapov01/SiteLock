@@ -91,6 +91,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 struct MenuBarContent: View {
+    static let freeMinutes = [5, 10, 15, 30, 45, 60].filter { $0 <= BlockState.maxFreeUnblockMinutes }
+
     @EnvironmentObject private var model: AppModel
     @Environment(\.openWindow) private var openWindow
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -113,6 +115,24 @@ struct MenuBarContent: View {
             ForEach(unblocks.sorted { $0.value < $1.value }, id: \.key) { domain, until in
                 Text("\(domain) — until \(until.formatted(date: .omitted, time: .shortened))")
                 Button("Re-block \(domain) now") { Task { await model.reblockNow(domain) } }
+            }
+        }
+        if let name = model.status?.profileName { Text("Profile: \(name)") }
+        if let free = model.status?.freeUnblocks, !free.isEmpty {
+            Divider()
+            Text("Free unblocks this week")
+            ForEach(free.sorted { $0.key < $1.key }, id: \.key) { domain, allowance in
+                if model.status?.unblocks[domain].map({ $0 > Date() }) == true {
+                    EmptyView() // listed above with Re-block now
+                } else if allowance.left > 0 {
+                    Menu("Unblock \(domain) (\(allowance.left) of \(allowance.perWeek) left)") {
+                        ForEach(Self.freeMinutes, id: \.self) { minutes in
+                            Button("For \(minutes) minutes") { Task { await model.freeUnblock(domain, minutes: minutes) } }
+                        }
+                    }
+                } else {
+                    Text("\(domain): none left (\(allowance.perWeek) a week)")
+                }
             }
         }
         if let error = model.error { Text(error) }

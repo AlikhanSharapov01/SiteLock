@@ -33,6 +33,11 @@ final class AppModel: ObservableObject {
     /// The service answers but is older than this app.
     @Published var serviceOutdated = false
     @Published var launchAtLoginError: String?
+    /// The profile shown in the window; nil (or a deleted one) means the active profile.
+    @Published var viewedProfileID: String?
+
+    var viewedProfile: Profile { state.profile(viewedProfileID) ?? state.activeProfile }
+    var viewingActiveProfile: Bool { viewedProfile.id == state.activeProfileID }
 
     enum UpdateCheck: Equatable {
         case idle, checking, upToDate, installing
@@ -83,6 +88,14 @@ final class AppModel: ObservableObject {
     func reblockNow(_ domain: String) async {
         if await change(Request(.reblockNow, domain: domain)) {
             try? state.reblock(domain) // the response carries no list; keep an open list in step
+        }
+        await refreshStatus()
+    }
+
+    /// Uses one of the free unblocks a week of `domain` from the menu bar (no password needed).
+    func freeUnblock(_ domain: String, minutes: Int) async {
+        if await change(Request(.freeUnblock, domain: domain, minutes: minutes)) {
+            try? state.unblock(domain, minutes: minutes, now: Date()) // keep an open list in step
         }
         await refreshStatus()
     }
@@ -233,17 +246,65 @@ final class AppModel: ObservableObject {
     func lock() {
         password = ""
         state = BlockState()
+        viewedProfileID = nil
         error = nil
         importSummary = nil
         screen = .locked
     }
 
+    /// A request with the password, for the profile shown in the window.
+    private func profileRequest(_ command: Request.Command, domain: String? = nil) -> Request {
+        var request = Request(command, password: password, domain: domain)
+        request.profile = viewedProfile.id
+        return request
+    }
+
     func add(_ domain: String) async -> Bool {
-        await change(Request(.add, password: password, domain: domain))
+        await change(profileRequest(.add, domain: domain))
     }
 
     func remove(_ domain: String) async {
-        _ = await change(Request(.remove, password: password, domain: domain))
+        _ = await change(profileRequest(.remove, domain: domain))
+    }
+
+    func setAllowance(_ domain: String, perWeek count: Int) async {
+        var request = profileRequest(.setAllowance, domain: domain)
+        request.count = count
+        _ = await change(request)
+    }
+
+    /// Creates a profile (`id` nil) or edits one. True when the daemon accepted it; a new profile is shown.
+    func saveProfile(id: String?, name: String, details: String, color: String) async -> Bool {
+        let before = Set(state.profiles.map(\.id))
+        var request = Request(.saveProfile, password: password)
+        request.profile = id
+        request.name = name
+        request.details = details
+        request.color = color
+        guard await change(request) else { return false }
+        if id == nil, let created = state.profiles.first(where: { !before.contains($0.id) }) {
+            viewedProfileID = created.id
+        }
+        return true
+    }
+
+    func removeProfile(_ id: String) async {
+        var request = Request(.removeProfile, password: password)
+        request.profile = id
+        if await change(request) { viewedProfileID = nil }
+    }
+
+    func activateProfile(_ id: String) async {
+        var request = Request(.activateProfile, password: password)
+        request.profile = id
+        _ = await change(request)
+    }
+
+    /// Adds the sites of profile `source` to the profile shown.
+    func copyList(from source: String) async {
+        var request = profileRequest(.copyList)
+        request.sourceProfile = source
+        _ = await change(request)
     }
 
     func unblock(_ domain: String, minutes: Int) async {
@@ -252,7 +313,7 @@ final class AppModel: ObservableObject {
 
     /// True when the daemon accepted the edit.
     func edit(_ domain: String, to newDomain: String) async -> Bool {
-        var request = Request(.edit, password: password, domain: domain)
+        var request = profileRequest(.edit, domain: domain)
         request.newDomain = newDomain
         return await change(request)
     }
@@ -287,7 +348,7 @@ final class AppModel: ObservableObject {
             .filter { !$0.isEmpty && !$0.hasPrefix("#") && seen.insert($0).inserted }
         // One request must fit the wire limit: send the longest prefix that does.
         func size(_ count: Int) -> Int {
-            var request = Request(.importDomains, password: password)
+            var request = profileRequest(.importDomains)
             request.domains = Array(entries.prefix(count))
             return (try? Wire.encode(request).count) ?? Int.max
         }
@@ -301,7 +362,7 @@ final class AppModel: ObservableObject {
             }
             fit = low
         }
-        var request = Request(.importDomains, password: password)
+        var request = profileRequest(.importDomains)
         request.domains = Array(entries.prefix(fit))
         guard await change(request) else { return }
         let dropped = entries.count - fit
@@ -310,13 +371,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Saves the loaded list as a text file, one host per line.
+    /// Saves the list of the profile shown as a text file, one host per line.
     func exportList() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
         panel.nameFieldStringValue = "SiteLock blocklist.txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let text = (["# SiteLock blocklist"] + state.domains.sorted()).joined(separator: "\n") + "\n"
+        let text = (["# SiteLock blocklist"] + viewedProfile.domains).joined(separator: "\n") + "\n"
         do { try text.write(to: url, atomically: true, encoding: .utf8) } catch {
             self.error = "Could not save the list: \(error.localizedDescription)"
         }

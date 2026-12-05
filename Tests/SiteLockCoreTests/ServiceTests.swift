@@ -83,8 +83,12 @@ final class ServiceTests: XCTestCase {
         let r = send(h, .status, password: nil)
         XCTAssertTrue(r.ok)
         XCTAssertNil(r.state)
-        XCTAssertEqual(r.status, Status(domainCount: 3, browsers: [chrome],
-                                        unblocks: ["a.com": t0.addingTimeInterval(60)], initialized: true))
+        var expected = Status(domainCount: 3, browsers: [chrome],
+                              unblocks: ["a.com": t0.addingTimeInterval(60)], initialized: true)
+        expected.profileName = "Default"
+        expected.profileColor = "blue"
+        expected.freeUnblocks = [:]
+        XCTAssertEqual(r.status, expected)
         XCTAssertEqual(send(Harness(password: nil), .status, password: nil).status?.initialized, false)
         XCTAssertTrue(h.savedStates.isEmpty)
     }
@@ -132,7 +136,8 @@ final class ServiceTests: XCTestCase {
 
     func testEveryCommandNeedsThePassword() {
         let commands: [Request.Command] = [.list, .add, .remove, .unblock, .reblock, .edit, .setBrowser,
-                                           .changePassword, .uninstall]
+                                           .changePassword, .uninstall, .setAllowance, .saveProfile, .removeProfile,
+                                           .activateProfile, .copyList]
         for command in commands {
             let h = Harness(state: BlockState(domains: ["a.com"]))
             XCTAssertEqual(send(h, command, domain: "a.com", minutes: 5, password: nil).error, "Wrong password", "\(command)")
@@ -385,5 +390,68 @@ final class ServiceTests: XCTestCase {
         // A browser that is off is never restarted.
         XCTAssertTrue(send(h, .add, domain: "d.com").ok)
         XCTAssertEqual(h.quitCalls.last, [safari, chrome])
+    }
+
+    private func profileRequest(_ command: Request.Command, profile: String?, password: String? = "secret1") -> Request {
+        var request = Request(command, password: password)
+        request.profile = profile
+        return request
+    }
+
+    func testFreeUnblockWithoutPassword() {
+        var state = BlockState(domains: ["linkedin.com", "x.com"], browsers: [chrome])
+        XCTAssertNoThrow(try state.setAllowance("linkedin.com", perWeek: 1))
+        let h = Harness(state: state)
+        h.quitResult = [chrome]
+        XCTAssertEqual(send(h, .status, password: nil).status?.freeUnblocks, ["linkedin.com": FreeUnblocks(left: 1, perWeek: 1)])
+
+        let r = send(h, .freeUnblock, domain: "LinkedIn.com", minutes: 20, password: nil)
+        XCTAssertTrue(r.ok, r.error ?? "")
+        XCTAssertNil(r.state, "no list without the password")
+        XCTAssertEqual(r.quitBrowsers, [chrome])
+        XCTAssertEqual(h.service.state.effectiveBlocked(now: t0), ["x.com"])
+        XCTAssertEqual(h.savedStates.count, 1)
+        XCTAssertEqual(h.enforceCalls.count, 1)
+        XCTAssertEqual(send(h, .status, password: nil).status?.freeUnblocks, ["linkedin.com": FreeUnblocks(left: 0, perWeek: 1)])
+
+        // Used up (after the unblock ended), or a site without free unblocks: refused, nothing saved.
+        h.service.tick(now: t0 + 21 * 60)
+        let saved = h.savedStates.count
+        XCTAssertFalse(send(h, .freeUnblock, domain: "linkedin.com", minutes: 5, password: nil, now: t0 + 22 * 60).ok)
+        XCTAssertFalse(send(h, .freeUnblock, domain: "x.com", minutes: 5, password: nil).ok)
+        XCTAssertEqual(h.savedStates.count, saved)
+    }
+
+    func testSwitchingProfileAppliesItsListButEditingAnotherDoesNot() throws {
+        let h = Harness(state: BlockState(domains: ["a.com"], browsers: [chrome]))
+        var create = Request(.saveProfile, password: pw)
+        create.name = "Holidays"
+        create.details = "Fewer rules"
+        create.color = "green"
+        XCTAssertTrue(h.service.handle(create, from: admin, now: t0).ok)
+        let holidays = try XCTUnwrap(h.service.state.profiles.first { $0.name == "Holidays" }?.id)
+        XCTAssertTrue(h.enforceCalls.isEmpty)
+
+        var add = profileRequest(.add, profile: holidays)
+        add.domain = "b.com"
+        XCTAssertTrue(h.service.handle(add, from: admin, now: t0).ok)
+        var importing = profileRequest(.importDomains, profile: holidays)
+        importing.domains = ["c.com"]
+        XCTAssertTrue(h.service.handle(importing, from: admin, now: t0).ok)
+        XCTAssertEqual(h.service.state.profile(holidays)?.domains, ["b.com", "c.com"])
+        XCTAssertTrue(h.enforceCalls.isEmpty, "the active list did not change")
+        XCTAssertTrue(h.quitCalls.isEmpty)
+
+        XCTAssertTrue(h.service.handle(profileRequest(.activateProfile, profile: holidays), from: admin, now: t0).ok)
+        XCTAssertEqual(h.service.state.effectiveBlocked(now: t0), ["b.com", "c.com"])
+        XCTAssertEqual(h.enforceCalls.count, 1)
+        XCTAssertEqual(h.quitCalls, [[chrome]])
+
+        XCTAssertFalse(h.service.handle(profileRequest(.removeProfile, profile: holidays), from: admin, now: t0).ok)
+        XCTAssertTrue(h.service.handle(profileRequest(.removeProfile, profile: Profile.defaultID), from: admin, now: t0).ok)
+        XCTAssertEqual(h.service.state.profiles.map(\.name), ["Holidays"])
+        var missing = profileRequest(.importDomains, profile: "missing")
+        missing.domains = ["d.com"]
+        XCTAssertEqual(h.service.handle(missing, from: admin, now: t0).error, "\(BlockStateError.profileNotFound)")
     }
 }
