@@ -84,12 +84,16 @@ struct ProfileDetailView: View {
                 Button("Import List…") { Task { await model.importList() } }
                     .disabled(model.busy)
                 Button("Export List…") { model.exportList() }
-                Menu("Copy List From") {
-                    ForEach(model.state.profiles.filter { $0.id != viewed.id }) { profile in
-                        Button(profile.name) { Task { await model.copyList(from: profile.id) } }
+                // `.disabled` does not grey out a submenu on macOS: show a disabled item instead.
+                if model.state.profiles.count < 2 {
+                    Button("Copy List From") {}.disabled(true)
+                } else {
+                    Menu("Copy List From") {
+                        ForEach(model.state.profiles.filter { $0.id != viewed.id }) { profile in
+                            Button(profile.name) { Task { await model.copyList(from: profile.id) } }
+                        }
                     }
                 }
-                .disabled(model.state.profiles.count < 2)
                 Divider()
                 Button("Delete Profile…") { deleteProfile = viewed }
                     .disabled(model.viewingActiveProfile)

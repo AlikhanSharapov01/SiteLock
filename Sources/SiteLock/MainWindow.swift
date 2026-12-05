@@ -103,16 +103,20 @@ struct MainWindow: View {
         Button("Edit Profile…") {
             profileSheet = ProfileSheetItem(profile: profile)
         }
-        Menu("Copy List From") {
-            ForEach(model.state.profiles.filter { $0.id != profile.id }) { other in
-                Button(other.name) {
-                    page = nil
-                    model.viewedProfileID = profile.id
-                    Task { await model.copyList(from: other.id) }
+        // `.disabled` does not grey out a submenu on macOS: show a disabled item instead.
+        if model.state.profiles.count < 2 {
+            Button("Copy List From") {}.disabled(true)
+        } else {
+            Menu("Copy List From") {
+                ForEach(model.state.profiles.filter { $0.id != profile.id }) { other in
+                    Button(other.name) {
+                        page = nil
+                        model.viewedProfileID = profile.id
+                        Task { await model.copyList(from: other.id) }
+                    }
                 }
             }
         }
-        .disabled(model.state.profiles.count < 2)
         Button("Delete Profile…") {
             deleteProfile = profile
         }
