@@ -20,9 +20,9 @@ struct SiteLockApp: App {
         Window("SiteLock", id: "main") {
             ContentView()
                 .environmentObject(model)
-                .frame(width: 440, height: 520)
+                .frame(minWidth: 760, minHeight: 520)
         }
-        .windowResizability(.contentSize)
+        .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .importExport) {
                 Button("Import List…") { Task { await model.importList() } }
