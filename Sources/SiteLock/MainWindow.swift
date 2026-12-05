@@ -21,7 +21,10 @@ struct MainWindow: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 320)
         } detail: {
+            // A minimum width keeps wrapped text short; without it the window's minimum height
+            // is measured at a very narrow width and the page is pushed under the toolbar.
             detail
+                .frame(minWidth: 480)
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
