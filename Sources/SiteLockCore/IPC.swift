@@ -116,7 +116,8 @@ public struct Response: Codable, Equatable, Sendable {
     public static func failure(_ message: String) -> Response { Response(ok: false, error: message) }
 }
 
-/// What the daemon tells anyone who connects, without the password. No domain names.
+/// What the daemon tells anyone who connects, without the password: counts, the active profile,
+/// and only the domain names that are unblocked or have free unblocks.
 public struct Status: Codable, Equatable, Sendable {
     public var domainCount: Int
     /// Bundle ids of the browsers SiteLock enforces on.
@@ -150,7 +151,10 @@ public struct FreeUnblocks: Codable, Equatable, Sendable {
 }
 
 public enum Wire {
+    /// Largest request the daemon reads.
     public static let maxMessageBytes = 64 * 1024
+    /// Largest response the app reads: every profile's list (20 × 1000 sites) fits.
+    public static let maxResponseBytes = 16 * 1024 * 1024
 
     public static func encode<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()

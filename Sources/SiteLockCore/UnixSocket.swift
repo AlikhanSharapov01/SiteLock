@@ -56,12 +56,13 @@ public enum UnixSocket {
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     }
 
-    /// Reads up to and excluding the first "\n". Nil on EOF, timeout, oversize or when `deadline`
-    /// passes (a total limit, so a client trickling bytes cannot hold the connection open).
-    public static func readLine(_ fd: Int32, deadline: Date = .distantFuture) -> Data? {
+    /// Reads up to and excluding the first "\n". Nil on EOF, timeout, more than `maxBytes` or when
+    /// `deadline` passes (a total limit, so a client trickling bytes cannot hold the connection open).
+    public static func readLine(_ fd: Int32, deadline: Date = .distantFuture,
+                                maxBytes: Int = Wire.maxMessageBytes) -> Data? {
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 4096)
-        while data.count <= Wire.maxMessageBytes && Date() < deadline {
+        while data.count <= maxBytes && Date() < deadline {
             let n = read(fd, &buf, buf.count)
             guard n > 0 else { return nil }
             data.append(contentsOf: buf[0..<n])
@@ -87,7 +88,7 @@ public enum UnixSocket {
         let fd = try connect(path: path, timeout: timeout)
         defer { close(fd) }
         guard writeAll(fd, try Wire.encode(request)) else { throw SocketError("write") }
-        guard let line = readLine(fd) else { throw SocketError(message: "no response from sitelockd") }
+        guard let line = readLine(fd, maxBytes: Wire.maxResponseBytes) else { throw SocketError(message: "no response from sitelockd") }
         return try Wire.decode(Response.self, from: line)
     }
 }

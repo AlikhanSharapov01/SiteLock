@@ -166,3 +166,67 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(s.domains, ["a.com"])
     }
 }
+
+#if canImport(Darwin)
+final class LargeStateTests: XCTestCase {
+    /// Two full profiles no longer fit the 64 KiB request limit; the app must still read the reply.
+    func testAResponseWithTwoFullProfilesIsReadBack() throws {
+        var state = BlockState(domains: (0..<BlockState.maxDomains).map { "site-number-\($0).example.com" })
+        let other = try state.addProfile(name: "Other", details: "", color: "gray")
+        try state.copyList(from: Profile.defaultID, to: other)
+        let data = try Wire.encode(Response(ok: true, state: state))
+        XCTAssertGreaterThan(data.count, Wire.maxMessageBytes)
+
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
+        defer { close(fds[0]); close(fds[1]) }
+        let writer = Thread { _ = UnixSocket.writeAll(fds[0], data) }
+        writer.start()
+        let line = try XCTUnwrap(UnixSocket.readLine(fds[1], maxBytes: Wire.maxResponseBytes))
+        XCTAssertEqual(try Wire.decode(Response.self, from: line).state, state)
+    }
+
+    func testTheLargestPossibleStateFitsAResponse() throws {
+        let host = String(repeating: "a", count: 240)
+        var state = BlockState(domains: (0..<BlockState.maxDomains).map { "\($0).\(host).com" })
+        for i in 1..<BlockState.maxProfiles {
+            let id = try state.addProfile(name: "P\(i)", details: String(repeating: "d", count: Profile.maxDetailsLength),
+                                          color: "gray")
+            try state.copyList(from: Profile.defaultID, to: id)
+        }
+        XCTAssertLessThan(try Wire.encode(Response(ok: true, state: state)).count, Wire.maxResponseBytes)
+    }
+}
+#endif
+
+extension FreeUnblockTests {
+    func testRenamingKeepsTheUsedFreeUnblocks() throws {
+        var s = try state(allowance: 1)
+        try s.freeUnblock("linkedin.com", minutes: 5, now: t0)
+        try s.reblock("linkedin.com")
+        try s.rename("linkedin.com", to: "www.linkedin.com")
+        XCTAssertEqual(s.freeUnblocksLeft("www.linkedin.com", now: t0 + 60), 0)
+    }
+
+    func testOldUsesOfRemovedSitesAreDropped() throws {
+        var s = BlockState(domains: ["a.com", "b.com"])
+        try s.setAllowance("a.com", perWeek: 1)
+        try s.setAllowance("b.com", perWeek: 1)
+        try s.freeUnblock("a.com", minutes: 5, now: t0)
+        try s.remove("a.com")
+        try s.freeUnblock("b.com", minutes: 5, now: t0 + 8 * day)
+        XCTAssertEqual(Array(s.freeUses.keys), ["b.com"])
+    }
+}
+
+extension ProfileTests {
+    func testProfileNamesAreUnique() throws {
+        var s = BlockState()
+        let work = try s.addProfile(name: "Work", details: "", color: "red")
+        XCTAssertThrowsError(try s.addProfile(name: "work", details: "", color: "blue")) {
+            XCTAssertEqual($0 as? BlockStateError, .duplicateProfileName("work"))
+        }
+        XCTAssertThrowsError(try s.editProfile(Profile.defaultID, name: "WORK", details: "", color: "blue"))
+        XCTAssertNoThrow(try s.editProfile(work, name: "Work", details: "Weekdays", color: "red"), "keeping its own name")
+    }
+}

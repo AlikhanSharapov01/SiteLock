@@ -18,6 +18,7 @@ public enum BlockStateError: Error, Equatable, CustomStringConvertible {
     case invalidProfileColor(String)
     case tooManyProfiles(Int)
     case cannotRemoveActiveProfile
+    case duplicateProfileName(String)
 
     public var description: String {
         switch self {
@@ -40,6 +41,7 @@ public enum BlockStateError: Error, Equatable, CustomStringConvertible {
         case .invalidProfileColor(let c): return "Unknown profile color \(c)"
         case .tooManyProfiles(let n): return "At most \(n) profiles"
         case .cannotRemoveActiveProfile: return "The active profile cannot be deleted; make another profile active first"
+        case .duplicateProfileName(let n): return "There is already a profile called \(n)"
         }
     }
 }
@@ -194,7 +196,7 @@ public struct BlockState: Codable, Equatable, Sendable {
 
     /// Replaces `old` with `new` (an edit in the list). The edited entry starts blocked: any
     /// temporary unblock of `old` is dropped, because the edit changes what is blocked. Its free
-    /// unblocks a week carry over.
+    /// unblocks a week, and those already used, carry over.
     public mutating func rename(_ old: String, to new: String, profile profileID: String? = nil) throws {
         let i = try index(profileID)
         guard let d = profiles[i].domains.firstIndex(of: old) else { throw BlockStateError.notInList(old) }
@@ -203,6 +205,7 @@ public struct BlockState: Codable, Equatable, Sendable {
         profiles[i].domains[d] = new
         profiles[i].domains.sort()
         profiles[i].allowances[new] = profiles[i].allowances.removeValue(forKey: old)
+        if let used = freeUses.removeValue(forKey: old) { freeUses[new, default: []] += used }
         if i == activeIndex { unblocks[old] = nil }
     }
 
@@ -257,8 +260,13 @@ public struct BlockState: Codable, Equatable, Sendable {
         guard allowed > 0 else { throw BlockStateError.noFreeUnblocks(domain) }
         guard freeUnblocksLeft(domain, now: now) > 0 else { throw BlockStateError.freeUnblocksUsedUp(domain, allowed) }
         try unblock(domain, minutes: minutes, now: now)
+        // Keep only uses that still count, for every site (also removed ones), so the file stays small.
         let since = now.addingTimeInterval(-Self.freeWindow)
-        freeUses[domain] = (freeUses[domain] ?? []).filter { $0 > since } + [now]
+        freeUses = freeUses.compactMapValues { uses in
+            let recent = uses.filter { $0 > since }
+            return recent.isEmpty ? nil : recent
+        }
+        freeUses[domain, default: []].append(now)
     }
 
     // MARK: - Profiles
@@ -268,20 +276,25 @@ public struct BlockState: Codable, Equatable, Sendable {
     public mutating func addProfile(name: String, details: String, color: String) throws -> String {
         guard profiles.count < Self.maxProfiles else { throw BlockStateError.tooManyProfiles(Self.maxProfiles) }
         var profile = Profile(id: UUID().uuidString, name: "")
-        try Self.describe(&profile, name: name, details: details, color: color)
+        try describe(&profile, name: name, details: details, color: color)
         profiles.append(profile)
         return profile.id
     }
 
     public mutating func editProfile(_ id: String, name: String, details: String, color: String) throws {
         let i = try index(id)
-        try Self.describe(&profiles[i], name: name, details: details, color: color)
+        var profile = profiles[i]
+        try describe(&profile, name: name, details: details, color: color)
+        profiles[i] = profile
     }
 
-    private static func describe(_ profile: inout Profile, name: String, details: String, color: String) throws {
+    private func describe(_ profile: inout Profile, name: String, details: String, color: String) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let details = details.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...Profile.maxNameLength).contains(name.count) else { throw BlockStateError.invalidProfileName }
+        guard !profiles.contains(where: { $0.id != profile.id && $0.name.lowercased() == name.lowercased() }) else {
+            throw BlockStateError.duplicateProfileName(name)
+        }
         guard details.count <= Profile.maxDetailsLength else { throw BlockStateError.invalidProfileDetails }
         guard Profile.colors.contains(color) else { throw BlockStateError.invalidProfileColor(color) }
         profile.name = name
