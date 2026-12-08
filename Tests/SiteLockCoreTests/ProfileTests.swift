@@ -68,6 +68,44 @@ final class FreeUnblockTests: XCTestCase {
         try s.remove("www.linkedin.com")
         XCTAssertEqual(s.activeProfile.allowances, [:])
     }
+
+    func testEachSiteHasItsOwnLongestFreeUnblock() throws {
+        var s = BlockState(domains: ["instagram.com", "youtube.com"])
+        try s.setAllowance("instagram.com", perWeek: 3, minutes: 15)
+        try s.setAllowance("youtube.com", perWeek: 2)
+        XCTAssertEqual(s.activeProfile.freeUnblockLimit("instagram.com"), 15)
+        XCTAssertEqual(s.activeProfile.freeUnblockLimit("youtube.com"), BlockState.maxFreeUnblockMinutes)
+        XCTAssertThrowsError(try s.freeUnblock("instagram.com", minutes: 16, now: t0)) {
+            XCTAssertEqual($0 as? BlockStateError, .freeDurationOverLimit("instagram.com", 15))
+        }
+        XCTAssertEqual(s.freeUnblocksLeft("instagram.com", now: t0), 3, "a refused unblock uses none")
+        try s.freeUnblock("instagram.com", minutes: 15, now: t0)
+        try s.freeUnblock("youtube.com", minutes: 60, now: t0)
+        XCTAssertThrowsError(try s.setAllowance("instagram.com", perWeek: 3, minutes: 0))
+        XCTAssertThrowsError(try s.setAllowance("instagram.com", perWeek: 3, minutes: BlockState.maxFreeUnblockMinutes + 1))
+    }
+
+    func testLongestFreeUnblockFollowsEditsCopiesAndRemoval() throws {
+        var s = BlockState(domains: ["instagram.com"])
+        try s.setAllowance("instagram.com", perWeek: 3, minutes: 15)
+        try s.rename("instagram.com", to: "www.instagram.com")
+        XCTAssertEqual(s.activeProfile.freeMinutes, ["www.instagram.com": 15])
+        let other = try s.addProfile(name: "Other", details: "", color: "teal")
+        try s.copyList(from: Profile.defaultID, to: other)
+        XCTAssertEqual(s.profile(other)?.freeMinutes, ["www.instagram.com": 15])
+        try s.setAllowance("www.instagram.com", perWeek: 0, minutes: 15)
+        XCTAssertEqual(s.activeProfile.freeMinutes, [:], "no free unblocks, no length")
+        try s.setAllowance("www.instagram.com", perWeek: 1, minutes: 10)
+        try s.remove("www.instagram.com")
+        XCTAssertEqual(s.activeProfile.freeMinutes, [:])
+    }
+
+    func testProfilesSavedBeforeFreeUnblockLengthsAllowAnHour() throws {
+        let json = Data(#"{"domains":[],"unblocks":{},"profiles":[{"id":"p","name":"P","details":"","color":"blue","domains":["a.com"],"allowances":{"a.com":2}}],"activeProfile":"p"}"#.utf8)
+        let s = try Wire.decode(BlockState.self, from: json)
+        XCTAssertEqual(s.activeProfile.freeMinutes, [:])
+        XCTAssertEqual(s.activeProfile.freeUnblockLimit("a.com"), BlockState.maxFreeUnblockMinutes)
+    }
 }
 
 final class ProfileTests: XCTestCase {

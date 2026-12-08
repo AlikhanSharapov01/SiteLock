@@ -102,7 +102,8 @@ public final class SiteLockService {
             status.profileName = profile.name
             status.profileColor = profile.color
             status.freeUnblocks = profile.allowances.reduce(into: [:]) { result, entry in
-                result[entry.key] = FreeUnblocks(left: state.freeUnblocksLeft(entry.key, now: now), perWeek: entry.value)
+                result[entry.key] = FreeUnblocks(left: state.freeUnblocksLeft(entry.key, now: now), perWeek: entry.value,
+                                                 maxMinutes: profile.freeUnblockLimit(entry.key))
             }
             response.status = status
             return response
@@ -134,7 +135,9 @@ public final class SiteLockService {
             case .unblock: try next.unblock(domain(), minutes: request.minutes ?? 0, now: now)
             case .reblock: try next.reblock(domain())
             case .edit: try next.rename(domain(), to: Domain.normalize(request.newDomain ?? ""), profile: request.profile)
-            case .setAllowance: try next.setAllowance(domain(), perWeek: request.count ?? 0, profile: request.profile)
+            case .setAllowance:
+                try next.setAllowance(domain(), perWeek: request.count ?? 0,
+                                      minutes: request.minutes ?? BlockState.maxFreeUnblockMinutes, profile: request.profile)
             case .saveProfile:
                 let (name, details, color) = (request.name ?? "", request.details ?? "", request.color ?? "")
                 if let id = request.profile {

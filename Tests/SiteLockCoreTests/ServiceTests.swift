@@ -403,7 +403,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertNoThrow(try state.setAllowance("linkedin.com", perWeek: 1))
         let h = Harness(state: state)
         h.quitResult = [chrome]
-        XCTAssertEqual(send(h, .status, password: nil).status?.freeUnblocks, ["linkedin.com": FreeUnblocks(left: 1, perWeek: 1)])
+        XCTAssertEqual(send(h, .status, password: nil).status?.freeUnblocks, ["linkedin.com": FreeUnblocks(left: 1, perWeek: 1, maxMinutes: 60)])
 
         let r = send(h, .freeUnblock, domain: "LinkedIn.com", minutes: 20, password: nil)
         XCTAssertTrue(r.ok, r.error ?? "")
@@ -412,7 +412,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(h.service.state.effectiveBlocked(now: t0), ["x.com"])
         XCTAssertEqual(h.savedStates.count, 1)
         XCTAssertEqual(h.enforceCalls.count, 1)
-        XCTAssertEqual(send(h, .status, password: nil).status?.freeUnblocks, ["linkedin.com": FreeUnblocks(left: 0, perWeek: 1)])
+        XCTAssertEqual(send(h, .status, password: nil).status?.freeUnblocks, ["linkedin.com": FreeUnblocks(left: 0, perWeek: 1, maxMinutes: 60)])
 
         // Used up (after the unblock ended), or a site without free unblocks: refused, nothing saved.
         h.service.tick(now: t0 + 21 * 60)
@@ -420,6 +420,21 @@ final class ServiceTests: XCTestCase {
         XCTAssertFalse(send(h, .freeUnblock, domain: "linkedin.com", minutes: 5, password: nil, now: t0 + 22 * 60).ok)
         XCTAssertFalse(send(h, .freeUnblock, domain: "x.com", minutes: 5, password: nil).ok)
         XCTAssertEqual(h.savedStates.count, saved)
+    }
+
+    func testFreeUnblockLengthIsSetWithTheAllowance() {
+        let h = Harness(state: BlockState(domains: ["instagram.com"], browsers: [chrome]))
+        var request = profileRequest(.setAllowance, profile: nil)
+        request.domain = "instagram.com"
+        request.count = 3
+        request.minutes = 15
+        XCTAssertTrue(h.service.handle(request, from: admin, now: t0).ok)
+        XCTAssertEqual(send(h, .status, password: nil).status?.freeUnblocks,
+                       ["instagram.com": FreeUnblocks(left: 3, perWeek: 3, maxMinutes: 15)])
+        let saved = h.savedStates.count
+        XCTAssertFalse(send(h, .freeUnblock, domain: "instagram.com", minutes: 30, password: nil).ok)
+        XCTAssertEqual(h.savedStates.count, saved, "a refused unblock saves nothing")
+        XCTAssertTrue(send(h, .freeUnblock, domain: "instagram.com", minutes: 15, password: nil).ok)
     }
 
     func testSwitchingProfileAppliesItsListButEditingAnotherDoesNot() throws {

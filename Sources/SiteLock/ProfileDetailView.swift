@@ -241,7 +241,8 @@ struct SiteRow: View {
         }
         .sheet(item: Binding(get: { freeDomain.map(IdentifiableString.init) },
                              set: { freeDomain = $0?.id })) { item in
-            FreeUnblocksSheet(domain: item.id, current: profile.allowances[item.id] ?? 0)
+            FreeUnblocksSheet(domain: item.id, current: profile.allowances[item.id] ?? 0,
+                              currentMinutes: profile.freeUnblockLimit(item.id))
         }
         .confirmationDialog("Remove \(removeDomain ?? "")?",
                             isPresented: Binding(get: { removeDomain != nil }, set: { if !$0 { removeDomain = nil } })) {
@@ -268,7 +269,8 @@ struct SiteRow: View {
                     .foregroundStyle(.secondary)
             }
             if freePerWeek > 0 {
-                Text(" · \(freePerWeek) free unblock\(freePerWeek == 1 ? "" : "s") a week")
+                let limit = profile.freeUnblockLimit(domain)
+                Text(" · \(freePerWeek) free unblock\(freePerWeek == 1 ? "" : "s") a week, up to \(limit == 60 ? "1 hour" : "\(limit) min")")
                     .foregroundStyle(.secondary)
             }
         }

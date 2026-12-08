@@ -267,9 +267,10 @@ final class AppModel: ObservableObject {
         _ = await change(profileRequest(.remove, domain: domain))
     }
 
-    func setAllowance(_ domain: String, perWeek count: Int) async {
+    func setAllowance(_ domain: String, perWeek count: Int, minutes: Int) async {
         var request = profileRequest(.setAllowance, domain: domain)
         request.count = count
+        request.minutes = minutes
         _ = await change(request)
     }
 

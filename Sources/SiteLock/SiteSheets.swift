@@ -114,24 +114,32 @@ struct EditSiteSheet: View {
     }
 }
 
-/// Sets how many password-free unblocks a site allows each week.
+/// Sets how many password-free unblocks a site allows each week, and how long each may last.
 struct FreeUnblocksSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let domain: String
     let current: Int
+    let currentMinutes: Int
     @State private var count = 0
+    @State private var minutes = BlockState.maxFreeUnblockMinutes
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Free unblocks for \(domain)")
                 .font(.headline)
-            Text("Anyone can use these from the SiteLock menu in the menu bar, without the password, for up to 60 minutes each. They are counted over the last 7 days.")
+            Text("Anyone can use these from the SiteLock menu in the menu bar, without the password. They are counted over the last 7 days.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Stepper(value: $count, in: 0...BlockState.maxFreeUnblocksPerWeek) {
                 Text(count == 0 ? "Off" : "\(count) a week")
             }
+            Picker("Each lasts up to", selection: $minutes) {
+                ForEach(MenuBarContent.freeMinutes, id: \.self) { m in
+                    Text(m == 60 ? "1 hour" : "\(m) min").tag(m)
+                }
+            }
+            .disabled(count == 0)
             ErrorText(message: model.error)
             HStack {
                 Spacer()
@@ -143,7 +151,7 @@ struct FreeUnblocksSheet: View {
                 .keyboardShortcut(.cancelAction)
                 Button("Save") {
                     Task {
-                        await model.setAllowance(domain, perWeek: count)
+                        await model.setAllowance(domain, perWeek: count, minutes: minutes)
                         if model.error == nil { dismiss() }
                     }
                 }
@@ -155,6 +163,7 @@ struct FreeUnblocksSheet: View {
         .frame(width: 360)
         .onAppear {
             count = current
+            minutes = currentMinutes
             model.error = nil
         }
     }

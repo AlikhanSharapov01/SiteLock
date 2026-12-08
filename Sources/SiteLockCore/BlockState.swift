@@ -11,6 +11,7 @@ public enum BlockStateError: Error, Equatable, CustomStringConvertible {
     case noFreeUnblocks(String)
     case freeUnblocksUsedUp(String, Int)
     case invalidFreeDuration(Int)
+    case freeDurationOverLimit(String, Int)
     case invalidAllowance(Int)
     case profileNotFound
     case invalidProfileName
@@ -34,6 +35,7 @@ public enum BlockStateError: Error, Equatable, CustomStringConvertible {
             return "All \(n) free unblock\(n == 1 ? "" : "s") of \(d) in the last 7 days are used"
         case .invalidFreeDuration(let m):
             return "A free unblock lasts 1–\(BlockState.maxFreeUnblockMinutes) minutes (got \(m))"
+        case .freeDurationOverLimit(let d, let m): return "A free unblock of \(d) lasts at most \(m) minutes"
         case .invalidAllowance(let n): return "Free unblocks a week must be 0–\(BlockState.maxFreeUnblocksPerWeek) (got \(n))"
         case .profileNotFound: return "That profile does not exist"
         case .invalidProfileName: return "A profile name must be 1–\(Profile.maxNameLength) characters"
@@ -62,15 +64,38 @@ public struct Profile: Codable, Equatable, Sendable, Identifiable {
     public fileprivate(set) var domains: [String]
     /// Free unblocks a week per domain (in `domains`): unblocks anyone can use without the password.
     public fileprivate(set) var allowances: [String: Int]
+    /// The longest free unblock per domain, in minutes; a domain without one gets
+    /// `BlockState.maxFreeUnblockMinutes` (see `freeUnblockLimit`).
+    public fileprivate(set) var freeMinutes: [String: Int]
 
     public init(id: String, name: String, details: String = "", color: String = "blue",
-                domains: [String] = [], allowances: [String: Int] = [:]) {
+                domains: [String] = [], allowances: [String: Int] = [:], freeMinutes: [String: Int] = [:]) {
         self.id = id
         self.name = name
         self.details = details
         self.color = color
         self.domains = domains.sorted()
         self.allowances = allowances
+        self.freeMinutes = freeMinutes
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, details, color, domains, allowances, freeMinutes }
+
+    /// Profiles saved before 1.8.0 have no `freeMinutes`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        details = try c.decode(String.self, forKey: .details)
+        color = try c.decode(String.self, forKey: .color)
+        domains = try c.decode([String].self, forKey: .domains)
+        allowances = try c.decode([String: Int].self, forKey: .allowances)
+        freeMinutes = try c.decodeIfPresent([String: Int].self, forKey: .freeMinutes) ?? [:]
+    }
+
+    /// The longest free unblock of `domain`, in minutes.
+    public func freeUnblockLimit(_ domain: String) -> Int {
+        freeMinutes[domain] ?? BlockState.maxFreeUnblockMinutes
     }
 }
 
@@ -179,6 +204,7 @@ public struct BlockState: Codable, Equatable, Sendable {
         guard let d = profiles[i].domains.firstIndex(of: domain) else { throw BlockStateError.notInList(domain) }
         profiles[i].domains.remove(at: d)
         profiles[i].allowances[domain] = nil
+        profiles[i].freeMinutes[domain] = nil
         if i == activeIndex { unblocks[domain] = nil }
     }
 
@@ -205,6 +231,7 @@ public struct BlockState: Codable, Equatable, Sendable {
         profiles[i].domains[d] = new
         profiles[i].domains.sort()
         profiles[i].allowances[new] = profiles[i].allowances.removeValue(forKey: old)
+        profiles[i].freeMinutes[new] = profiles[i].freeMinutes.removeValue(forKey: old)
         if let used = freeUses.removeValue(forKey: old) { freeUses[new, default: []] += used }
         if i == activeIndex { unblocks[old] = nil }
     }
@@ -234,12 +261,16 @@ public struct BlockState: Codable, Equatable, Sendable {
 
     // MARK: - Free unblocks
 
-    /// Sets how many free unblocks a week `domain` gets in profile `profileID` (0: none).
-    public mutating func setAllowance(_ domain: String, perWeek count: Int, profile profileID: String? = nil) throws {
+    /// Sets how many free unblocks a week `domain` gets in profile `profileID` (0: none), and
+    /// how many minutes each may last at most.
+    public mutating func setAllowance(_ domain: String, perWeek count: Int, minutes: Int = maxFreeUnblockMinutes,
+                                      profile profileID: String? = nil) throws {
         let i = try index(profileID)
         guard profiles[i].domains.contains(domain) else { throw BlockStateError.notInList(domain) }
         guard (0...Self.maxFreeUnblocksPerWeek).contains(count) else { throw BlockStateError.invalidAllowance(count) }
+        guard (1...Self.maxFreeUnblockMinutes).contains(minutes) else { throw BlockStateError.invalidFreeDuration(minutes) }
         profiles[i].allowances[domain] = count == 0 ? nil : count
+        profiles[i].freeMinutes[domain] = count == 0 ? nil : minutes
     }
 
     /// Free unblocks of `domain` left in the active profile. Uses dated after `now` (the clock
@@ -258,6 +289,8 @@ public struct BlockState: Codable, Equatable, Sendable {
         guard (1...Self.maxFreeUnblockMinutes).contains(minutes) else { throw BlockStateError.invalidFreeDuration(minutes) }
         let allowed = activeProfile.allowances[domain] ?? 0
         guard allowed > 0 else { throw BlockStateError.noFreeUnblocks(domain) }
+        let limit = activeProfile.freeUnblockLimit(domain)
+        guard minutes <= limit else { throw BlockStateError.freeDurationOverLimit(domain, limit) }
         guard freeUnblocksLeft(domain, now: now) > 0 else { throw BlockStateError.freeUnblocksUsedUp(domain, allowed) }
         try unblock(domain, minutes: minutes, now: now)
         // Keep only uses that still count, for every site (also removed ones), so the file stays small.
@@ -325,6 +358,7 @@ public struct BlockState: Codable, Equatable, Sendable {
             guard profiles[t].domains.count < Self.maxDomains else { break }
             profiles[t].domains.append(domain)
             profiles[t].allowances[domain] = profiles[s].allowances[domain]
+            profiles[t].freeMinutes[domain] = profiles[s].freeMinutes[domain]
             added += 1
         }
         profiles[t].domains.sort()
