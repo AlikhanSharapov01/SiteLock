@@ -179,8 +179,9 @@ wait_for 10 hosts_block_has "0.0.0.0 example.com" || fail "/etc/hosts block not 
 
 step "Free unblocks work without the password, once a week here"
 chrome_blocks() { sudo plutil -p "$CHROME_PLIST" 2>/dev/null | grep -q "\"$1\""; }
-request "{\"command\":\"setAllowance\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"count\":1}" >/dev/null
-request '{"command":"status"}' | grep -q '"example.com": {"left": 1, "perWeek": 1}' || fail "status does not offer the free unblock"
+request "{\"command\":\"setAllowance\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"count\":1,\"minutes\":5}" >/dev/null
+request '{"command":"status"}' | grep -q '"example.com": {"left": 1, "maxMinutes": 5, "perWeek": 1}' || fail "status does not offer the free unblock"
+if request '{"command":"freeUnblock","domain":"example.com","minutes":6}'; then fail "a free unblock over the limit was accepted"; fi
 request '{"command":"freeUnblock","domain":"example.com","minutes":1}' || fail "the free unblock was refused"
 if chrome_blocks example.com; then fail "Chrome still blocks example.com during the free unblock"; fi
 request '{"command":"reblockNow","domain":"example.com"}' >/dev/null
