@@ -49,7 +49,7 @@ public struct Request: Codable, Equatable, Sendable {
         case status         // -> `status`, no auth
         case reblockNow     // end the temporary unblock of `domain` early, no auth (only tightens blocking)
         case freeUnblock    // unblock `domain` for `minutes` with one of its free unblocks this week, no auth
-        case setAllowance   // free unblocks a week (`count`) for `domain` in `profile`
+        case setAllowance   // free unblocks a week (`count`), each up to `minutes`, for `domain` in `profile`
         case saveProfile    // create (`profile` nil) or edit a profile: `name`, `details`, `color`
         case removeProfile  // delete `profile`
         case activateProfile // make `profile` the enforced one
@@ -143,10 +143,13 @@ public struct Status: Codable, Equatable, Sendable {
 public struct FreeUnblocks: Codable, Equatable, Sendable {
     public var left: Int
     public var perWeek: Int
+    /// The longest free unblock, in minutes (nil from daemons older than 1.8.0: 60).
+    public var maxMinutes: Int? = nil
 
-    public init(left: Int, perWeek: Int) {
+    public init(left: Int, perWeek: Int, maxMinutes: Int? = nil) {
         self.left = left
         self.perWeek = perWeek
+        self.maxMinutes = maxMinutes
     }
 }
 

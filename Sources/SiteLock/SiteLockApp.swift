@@ -126,7 +126,8 @@ struct MenuBarContent: View {
                     EmptyView() // listed above with Re-block now
                 } else if allowance.left > 0 {
                     Menu("Unblock \(domain) (\(allowance.left) of \(allowance.perWeek) left)") {
-                        ForEach(Self.freeMinutes, id: \.self) { minutes in
+                        let limit = allowance.maxMinutes ?? BlockState.maxFreeUnblockMinutes
+                        ForEach(Self.freeMinutes.filter { $0 <= limit }, id: \.self) { minutes in
                             Button("For \(minutes) minutes") { Task { await model.freeUnblock(domain, minutes: minutes) } }
                         }
                     }
