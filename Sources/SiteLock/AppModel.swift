@@ -438,7 +438,7 @@ final class AppModel: ObservableObject {
     }
 
     private func send(_ request: Request) async throws -> Response {
-        // Changes may wait while the daemon quits browsers (up to 10 s).
+        // Changes may wait while the daemon quits browsers (up to 20 s).
         try await Task.detached { try UnixSocket.send(request, timeout: 60) }.value
     }
 }

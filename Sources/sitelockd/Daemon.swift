@@ -70,13 +70,16 @@ final class Daemon {
     }
 
     /// Quits the given browsers together, then reopens in the background those the user at the
-    /// screen had open, so they load the new policy. Returns the bundle ids that were running.
+    /// screen had open, so they load the new policy. Those are asked to quit first, so they save
+    /// their session; SIGTERM follows for the rest and for any that stay. Returns the bundle ids
+    /// that were running.
     private func quit(_ bundleIDs: [String]) -> [String] {
         let browsers = bundleIDs.compactMap { Browser.byID($0) }
         let user = Self.consoleUser()
         var reopen: [Browser] = []
         if let uid = user {
             reopen = browsers.filter { runTool("/usr/bin/pgrep", ["-x", "-U", String(uid), $0.processName]) == 0 }
+            BrowserProcess.askToQuit(reopen, uid: uid)
         }
         let names = Set(BrowserProcess.quit(processNames: browsers.map(\.processName)))
         if let uid = user {
@@ -101,7 +104,7 @@ final class Daemon {
                 }
             }
         }
-        return browsers.filter { names.contains($0.processName) }.map(\.id)
+        return browsers.filter { reopen.contains($0) || names.contains($0.processName) }.map(\.id)
     }
 
     /// The service answers first; then this stops enforcing, removes everything
