@@ -52,6 +52,7 @@ final class AppModel: ObservableObject {
     private var password = ""
 
     private var refreshTask: Task<Void, Never>?
+    private let expiryNotifier = ExpiryNotifier()
 
     init() {
         refreshTask = Task { [weak self] in
@@ -72,6 +73,9 @@ final class AppModel: ObservableObject {
                 status = fresh
                 reachable = true
                 serviceOutdated = false
+                // Not awaited: the first time, this waits for the user's answer to the permission prompt.
+                let notices = ExpiryNotice.pending(for: fresh, now: Date())
+                Task { await expiryNotifier.sync(notices) }
                 return
             }
         } catch {}
@@ -310,6 +314,7 @@ final class AppModel: ObservableObject {
 
     func unblock(_ domain: String, minutes: Int) async {
         _ = await change(Request(.unblock, password: password, domain: domain, minutes: minutes))
+        await refreshStatus() // the menu bar and the expiry notice follow at once
     }
 
     /// True when the daemon accepted the edit.
@@ -321,6 +326,7 @@ final class AppModel: ObservableObject {
 
     func reblock(_ domain: String) async {
         _ = await change(Request(.reblock, password: password, domain: domain))
+        await refreshStatus()
     }
 
     func setBrowser(_ id: String, enabled: Bool) async {
