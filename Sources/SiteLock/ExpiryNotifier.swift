@@ -30,7 +30,8 @@ final class ExpiryNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// Synchronous, with the completion-handler form of `add`, so that no other sync can run between two requests.
     @MainActor
     private func schedule(_ notices: [ExpiryNotice], on center: UNUserNotificationCenter) {
-        for notice in notices {
+        // A notice whose time passed while the user was asked would come too late to be true.
+        for notice in notices where notice.fireAt > Date() {
             let content = UNMutableNotificationContent()
             content.title = notice.title
             content.body = notice.body
