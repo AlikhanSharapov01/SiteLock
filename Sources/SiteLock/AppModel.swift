@@ -403,6 +403,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Installed browsers that stay open while SiteLock blocks only in `enabled`.
+    func unprotectedBrowsers(enabled: [String]) -> [Browser] {
+        let installed = Browser.catalog.filter {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.appID) != nil
+        }
+        return Browser.unprotected(installed: installed.map(\.id), enabled: enabled)
+    }
+
     // MARK: - Private
 
     /// Sends a change. The daemon reopens the browsers it had to quit to apply it.

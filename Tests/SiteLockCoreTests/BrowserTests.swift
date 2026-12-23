@@ -95,4 +95,23 @@ final class BrowserTests: XCTestCase {
         XCTAssertEqual(decoded, response)
         XCTAssertEqual(decoded.quitBrowsers, ["org.mozilla.firefox"])
     }
+
+    func testUnprotectedBrowsers() {
+        let firefox = "org.mozilla.firefox", chrome = "com.google.Chrome", safari = "com.apple.Safari"
+        let opera = "com.operasoftware.Opera"
+        // Installed but not turned on, in catalog order.
+        XCTAssertEqual(Browser.unprotected(installed: [safari, chrome, firefox], enabled: [firefox]).map(\.id),
+                       [chrome, safari])
+        XCTAssertEqual(Browser.unprotected(installed: [firefox, chrome], enabled: [chrome, firefox]), [],
+                       "every installed browser is on")
+        XCTAssertEqual(Browser.unprotected(installed: [firefox, opera], enabled: [firefox]).map(\.id), [opera],
+                       "a browser SiteLock cannot block in is named too")
+        XCTAssertEqual(Browser.unprotected(installed: [firefox, chrome, safari, opera], enabled: [firefox, safari]), [],
+                       "Safari's hosts-file block covers the whole Mac")
+        XCTAssertEqual(Browser.unprotected(installed: [firefox, chrome], enabled: [safari]), [],
+                       "Safari being on is enough, found installed or not")
+        XCTAssertEqual(Browser.unprotected(installed: ["com.example.Nope"], enabled: [chrome]), [],
+                       "unknown ids are ignored; on but not installed is not a gap")
+        XCTAssertEqual(Browser.unprotected(installed: [firefox, safari], enabled: []).map(\.id), [firefox, safari])
+    }
 }

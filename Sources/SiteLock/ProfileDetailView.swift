@@ -11,6 +11,8 @@ struct ProfileDetailView: View {
     @State private var deleteProfile: Profile?
 
     private var viewed: Profile { model.viewedProfile }
+    /// Installed browsers the active profile's sites stay open in.
+    private var unprotected: [Browser] { model.unprotectedBrowsers(enabled: model.state.browsers) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -110,7 +112,7 @@ struct ProfileDetailView: View {
     private func statusCard(now: Date) -> some View {
         let active = model.viewingActiveProfile
         let tint: Color = !active ? .gray
-            : (model.state.browsers.isEmpty ? .orange : .green)
+            : (model.state.browsers.isEmpty || !unprotected.isEmpty ? .orange : .green)
         HStack(spacing: 12) {
             icon(for: active)
                 .foregroundStyle(tint)
@@ -150,7 +152,8 @@ struct ProfileDetailView: View {
         if model.state.browsers.isEmpty { return "No browser is turned on." }
         let names = model.state.browsers.compactMap { Browser.byID($0)?.name }.joined(separator: ", ")
         let open = viewed.domains.filter { model.state.isTemporarilyUnblocked($0, now: now) }.count
-        return "In \(names)." + (open > 0 ? " \(open) open for now." : "")
+        let gap = unprotected.isEmpty ? "" : " Not blocked in \(unprotected.map(\.name).joined(separator: ", "))."
+        return "In \(names)." + gap + (open > 0 ? " \(open) open for now." : "")
     }
 
     @ViewBuilder
@@ -161,6 +164,8 @@ struct ProfileDetailView: View {
         } else if model.state.browsers.isEmpty {
             Button("Choose Browsers…") { onChooseBrowsers() }
                 .buttonStyle(.borderedProminent)
+        } else if !unprotected.isEmpty {
+            Button("Choose Browsers…") { onChooseBrowsers() }
         } else {
             EmptyView()
         }
