@@ -127,7 +127,7 @@ enum BrowserProcess {
             "-e", "tell \(app) to quit",
             "-e", "end ignoring",
             "-e", "return \"asked\"",
-            "-e", "end if"], timeout: 2)
+            "-e", "end if"])
         return output?.contains("asked") == true
     }
 
