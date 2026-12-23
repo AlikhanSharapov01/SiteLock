@@ -101,13 +101,16 @@ enum BrowserProcess {
         var left = browsers.filter { ask($0, uid: uid) }
         guard !left.isEmpty else { return }
         log("asked \(left.map(\.name).joined(separator: ", ")) to quit so they reload the policy")
-        for round in 1..<20 {
+        let deadline = Date().addingTimeInterval(10)
+        var round = 0
+        while Date() < deadline {
             Thread.sleep(forTimeInterval: 0.5)
+            round += 1
             left = left.filter { runTool("/usr/bin/pgrep", ["-x", "-U", String(uid), $0.processName]) == 0 }
+            if left.isEmpty { return }
             // Again every 2 s: each Firefox profile runs as an app of its own, and one request reaches one app.
             // The answer is not used: a browser that took the first request is waited for until it is gone.
-            if round % 4 == 0 { for browser in left { _ = ask(browser, uid: uid) } }
-            if left.isEmpty { return }
+            if round % 4 == 0 { for browser in left where Date() < deadline { _ = ask(browser, uid: uid) } }
         }
     }
 
@@ -124,7 +127,7 @@ enum BrowserProcess {
             "-e", "tell \(app) to quit",
             "-e", "end ignoring",
             "-e", "return \"asked\"",
-            "-e", "end if"])
+            "-e", "end if"], timeout: 2)
         return output?.contains("asked") == true
     }
 
