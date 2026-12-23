@@ -103,8 +103,12 @@ LIVE_PROFILE=$(mktemp -d)
 wait_for 20 pgrep -x "Google Chrome" >/dev/null || fail "headless Chrome did not start"
 [[ -x "$FIREFOX" ]] || fail "Firefox is not installed on this runner"
 FX_PROFILE=$(mktemp -d)
-"$FIREFOX" --headless --no-remote --profile "$FX_PROFILE" about:blank >/dev/null 2>&1 &
-wait_for 20 pgrep -x firefox >/dev/null || fail "headless Firefox did not start"
+# With a window, like a user's Firefox.
+"$FIREFOX" --no-remote --profile "$FX_PROFILE" about:blank >/dev/null 2>&1 &
+# Firefox notes every startup and shutdown step it reaches in sessionCheckpoints.json;
+# only a clean quit reaches profile-before-change.
+fx_reached() { grep -q "\"$1\"" "$FX_PROFILE/sessionCheckpoints.json" 2>/dev/null; }
+wait_for 60 fx_reached sessionstore-windows-restored || fail "Firefox did not finish starting"
 echo "console user: $(stat -f %Su /dev/console)"
 chrome_reopened_since() { # the newest Chrome main process is not pid $1 (which was quit)
   local pid; pid=$(pgrep -nx "Google Chrome" || true)
@@ -117,6 +121,11 @@ BEFORE=$(pgrep -nx "Google Chrome")
 REPLY=$(request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}")
 echo "$REPLY"
 echo "$REPLY" | grep -q '"quitBrowsers": \["com.google.Chrome", "org.mozilla.firefox"\]' || fail "the unblock did not quit Chrome and Firefox"
+if ! fx_reached profile-before-change; then
+  cat "$FX_PROFILE/sessionCheckpoints.json" || true
+  fail "Firefox was killed instead of quitting: its profile records no clean shutdown"
+fi
+echo "Firefox quit cleanly"
 wait_for 20 chrome_reopened_since "$BEFORE" || fail "Chrome was not reopened after the unblock"
 wait_for 20 reopen_logged "Google Chrome" || fail "sitelockd did not log reopening Chrome within 20 s"
 wait_for 20 reopen_logged "Firefox" || fail "sitelockd did not log reopening Firefox within 20 s"
