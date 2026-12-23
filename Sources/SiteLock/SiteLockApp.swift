@@ -112,7 +112,7 @@ struct MenuBarContent: View {
     /// Names the installed browsers SiteLock is not blocking in; nil when the status line says it all.
     private var unprotectedLine: String? {
         guard let status = model.status, model.reachable, !model.serviceOutdated, status.initialized,
-              !status.browsers.isEmpty else { return nil }
+              Browser.catalog.contains(where: { status.browsers.contains($0.id) }) else { return nil }
         let names = model.unprotectedBrowsers(enabled: status.browsers).map(\.name)
         return names.isEmpty ? nil : "Not blocked in \(names.joined(separator: ", "))"
     }

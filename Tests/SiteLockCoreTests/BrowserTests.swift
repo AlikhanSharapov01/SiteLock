@@ -108,6 +108,8 @@ final class BrowserTests: XCTestCase {
                        "a browser SiteLock cannot block in is named too")
         XCTAssertEqual(Browser.unprotected(installed: [firefox, chrome, safari, opera], enabled: [firefox, safari]), [],
                        "Safari's hosts-file block covers the whole Mac")
+        XCTAssertEqual(Browser.unprotected(installed: [firefox, chrome], enabled: [safari]), [],
+                       "Safari being on is enough, found installed or not")
         XCTAssertEqual(Browser.unprotected(installed: ["com.example.Nope"], enabled: [chrome]), [],
                        "unknown ids are ignored; on but not installed is not a gap")
         XCTAssertEqual(Browser.unprotected(installed: [firefox, safari], enabled: []).map(\.id), [firefox, safari])
