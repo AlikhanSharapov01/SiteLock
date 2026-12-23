@@ -168,6 +168,7 @@ final class AppModel: ObservableObject {
     /// True when the daemon accepted the SiteLock password and is removing itself.
     func uninstall(password candidate: String) async -> Bool {
         guard await perform(Request(.uninstall, password: candidate)) != nil else { return false }
+        await expiryNotifier.sync([]) // nothing is blocked again after this
         password = ""
         state = BlockState()
         updateAvailable = false
