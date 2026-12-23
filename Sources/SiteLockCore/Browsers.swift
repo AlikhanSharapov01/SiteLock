@@ -63,4 +63,16 @@ public struct Browser: Hashable, Sendable, Identifiable {
     public static func byID(_ id: String) -> Browser? {
         catalog.first { $0.id == id }
     }
+
+    /// The installed browsers that stay open while SiteLock blocks only in `enabled`: installed
+    /// ones that are not turned on, in catalog order. None while a hosts-file browser (Safari) is
+    /// on, because that block applies to the whole Mac.
+    public static func unprotected(installed: [String], enabled: [String]) -> [Browser] {
+        let coversEveryBrowser = catalog.contains { browser in
+            if case .hostsFile = browser.engine { return enabled.contains(browser.id) }
+            return false
+        }
+        if coversEveryBrowser { return [] }
+        return catalog.filter { installed.contains($0.id) && !enabled.contains($0.id) }
+    }
 }

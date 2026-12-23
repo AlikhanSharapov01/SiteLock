@@ -109,8 +109,17 @@ struct MenuBarContent: View {
         return names.isEmpty ? "Not blocking in any browser" : "Blocking \(sites) in \(names.joined(separator: ", "))"
     }
 
+    /// Names the installed browsers SiteLock is not blocking in; nil when the status line says it all.
+    private var unprotectedLine: String? {
+        guard let status = model.status, model.reachable, !model.serviceOutdated, status.initialized,
+              !status.browsers.isEmpty else { return nil }
+        let names = model.unprotectedBrowsers(enabled: status.browsers).map(\.name)
+        return names.isEmpty ? nil : "Not blocked in \(names.joined(separator: ", "))"
+    }
+
     var body: some View {
         Text(statusLine)
+        if let line = unprotectedLine { Text(line) }
         if let unblocks = model.status?.unblocks.filter({ $0.value > Date() }) {
             ForEach(unblocks.sorted { $0.value < $1.value }, id: \.key) { domain, until in
                 Text("\(domain) — until \(until.formatted(date: .omitted, time: .shortened))")
