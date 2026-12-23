@@ -117,6 +117,9 @@ chrome_reopened_since() { # the newest Chrome main process is not pid $1 (which 
 reopen_logged() { # sitelockd logged that it reopened the browser named $1
   sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep "reopened $1" >/dev/null
 }
+quit_request_logged() { # sitelockd logged that it asked the browser named $1 to quit
+  sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep -E "asked .*$1.* to quit" >/dev/null
+}
 BEFORE=$(pgrep -nx "Google Chrome")
 REPLY=$(request "{\"command\":\"unblock\",\"password\":\"$PASSWORD\",\"domain\":\"example.com\",\"minutes\":1}")
 echo "$REPLY"
@@ -126,6 +129,7 @@ if ! fx_reached profile-before-change; then
   fail "Firefox was killed instead of quitting: its profile records no clean shutdown"
 fi
 echo "Firefox quit cleanly"
+wait_for 20 quit_request_logged "Firefox" || fail "sitelockd did not log asking Firefox to quit"
 wait_for 20 chrome_reopened_since "$BEFORE" || fail "Chrome was not reopened after the unblock"
 wait_for 20 reopen_logged "Google Chrome" || fail "sitelockd did not log reopening Chrome within 20 s"
 wait_for 20 reopen_logged "Firefox" || fail "sitelockd did not log reopening Firefox within 20 s"

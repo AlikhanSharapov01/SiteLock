@@ -93,6 +93,41 @@ final class FirefoxEnforcer: Enforcer {
 }
 
 enum BrowserProcess {
+    /// Asks the given browsers of the user at the screen to quit the way the Dock's Quit does, so
+    /// they save their session first (SIGTERM ends Firefox on the spot), and waits up to 10 s for
+    /// them to go. A browser that cannot be asked is not waited for; `quit` deals with whatever
+    /// is left.
+    static func askToQuit(_ browsers: [Browser], uid: uid_t) {
+        var left = browsers.filter { ask($0, uid: uid) }
+        guard !left.isEmpty else { return }
+        log("asked \(left.map(\.name).joined(separator: ", ")) to quit so they reload the policy")
+        for round in 1..<20 {
+            Thread.sleep(forTimeInterval: 0.5)
+            left = left.filter { runTool("/usr/bin/pgrep", ["-x", "-U", String(uid), $0.processName]) == 0 }
+            // Again every 2 s: each Firefox profile runs as an app of its own, and one request reaches one app.
+            // The answer is not used: a browser that took the first request is waited for until it is gone.
+            if round % 4 == 0 { for browser in left { _ = ask(browser, uid: uid) } }
+            if left.isEmpty { return }
+        }
+    }
+
+    /// Sends the browser the quit request in the user's session. False if it is not running there
+    /// as an app, or the request could not be sent.
+    private static func ask(_ browser: Browser, uid: uid_t) -> Bool {
+        let app = "application id \"\(browser.appID)\""
+        // In the user's session and as the user, like the reopening in Daemon.quit.
+        // `ignoring application responses`: do not wait while the browser shows a dialog.
+        let output = runToolOutput("/bin/launchctl", [
+            "asuser", String(uid), "/usr/bin/sudo", "-u", "#\(uid)", "/usr/bin/osascript",
+            "-e", "if \(app) is running then",
+            "-e", "ignoring application responses",
+            "-e", "tell \(app) to quit",
+            "-e", "end ignoring",
+            "-e", "return \"asked\"",
+            "-e", "end if"])
+        return output?.contains("asked") == true
+    }
+
     /// Sends SIGTERM to every main process of the given browsers (all users) at once, waits up to
     /// 10 s in total, then SIGKILLs leftovers. Returns the process names that were running.
     /// The browsers restore their session on next launch per the user's settings.
