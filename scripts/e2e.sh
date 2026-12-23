@@ -139,6 +139,9 @@ REOPENED=$(pgrep -nx "Google Chrome")
 echo "quit and reopened for the unblock"
 wait_for 90 chrome_reopened_since "$REOPENED" || fail "Chrome was not restarted and reopened when the unblock expired"
 echo "quit and reopened when the unblock expired"
+# What sitelockd logged about both restarts: who was asked to quit, who needed SIGTERM.
+sudo log show --last 5m --predicate 'subsystem == "local.sitelock"' | grep -E '\] (asked|quit|reopen)' \
+  | sed -E 's/^([0-9-]+ [0-9:.]+).*sitelockd\] /\1 /' || true
 pkill -x "Google Chrome" || true
 pkill -x firefox || true
 rm -rf "$LIVE_PROFILE" "$FX_PROFILE"
